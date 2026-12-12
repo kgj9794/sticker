@@ -25,8 +25,7 @@ const regPwConfirm = document.getElementById('regPwConfirm');
 
 const userIdBadge = document.getElementById('userIdBadge');
 const studentGreeting = document.getElementById('studentGreeting');
-const stickerCountTitle = document.getElementById('stickerCountTitle');
-const percentBadge = document.getElementById('percentBadge');
+const stickerOdometer = document.getElementById('stickerOdometer');
 const progressFill = document.getElementById('progressFill');
 const goalHint = document.getElementById('goalHint');
 const lastRefreshedText = document.getElementById('lastRefreshedText');
@@ -52,6 +51,11 @@ let lastRefreshedAt = '';
 let isHandlingHistory = false;
 let activeModalType = null; // 'reward' | 'logs' | null
 let modalTouchStartY = 0;
+let progressAnimRaf = null;
+let odometerAnimRaf = null;
+let hasRenderedBoardOnce = false;
+let lastRenderedStickerCount = null;
+let lastRenderedPercent = null;
 let currentState = {
   stickers: 0,
   goalCount: 30,
@@ -265,6 +269,107 @@ function setLoginButtonLoading(isLoading) {
   }
 }
 
+function setOdometerStaticValue(targetNum) {
+  const safeTarget = Math.max(0, Math.floor(Number(targetNum) || 0));
+  const digitsStr = String(safeTarget);
+  stickerOdometer.setAttribute('aria-label', String(safeTarget));
+  stickerOdometer.innerHTML = '';
+
+  for (let i = 0; i < digitsStr.length; i++) {
+    const finalDigit = Number(digitsStr[i]);
+    const slot = document.createElement('span');
+    slot.className = 'odometer-digit-slot';
+
+    const track = document.createElement('span');
+    track.className = 'odometer-digit-track';
+    track.style.transition = 'none';
+    track.style.transform = `translateY(-${finalDigit * 10}%)`;
+
+    for (let d = 0; d <= 9; d++) {
+      const digitEl = document.createElement('span');
+      digitEl.textContent = String(d);
+      track.appendChild(digitEl);
+    }
+
+    slot.appendChild(track);
+    stickerOdometer.appendChild(slot);
+  }
+}
+
+// 오도미터 숫자 롤 애니메이션 (0 → targetNumber)
+function buildOdometerDigits(targetNum) {
+  const safeTarget = Math.max(0, Math.floor(Number(targetNum) || 0));
+  const digitsStr = String(safeTarget);
+  stickerOdometer.setAttribute('aria-label', String(safeTarget));
+  stickerOdometer.innerHTML = '';
+
+  const tracks = [];
+  for (let i = 0; i < digitsStr.length; i++) {
+    const slot = document.createElement('span');
+    slot.className = 'odometer-digit-slot';
+
+    const track = document.createElement('span');
+    track.className = 'odometer-digit-track';
+    track.style.transition = 'none';
+    track.style.transform = 'translateY(0%)';
+
+    for (let d = 0; d <= 9; d++) {
+      const digitEl = document.createElement('span');
+      digitEl.textContent = String(d);
+      track.appendChild(digitEl);
+    }
+
+    slot.appendChild(track);
+    stickerOdometer.appendChild(slot);
+    tracks.push({ track, finalDigit: Number(digitsStr[i]) });
+  }
+
+  if (odometerAnimRaf) {
+    cancelAnimationFrame(odometerAnimRaf);
+  }
+
+  odometerAnimRaf = requestAnimationFrame(() => {
+    odometerAnimRaf = requestAnimationFrame(() => {
+      tracks.forEach(({ track, finalDigit }, idx) => {
+        const delayMs = idx * 80;
+        const durationMs = 680 + idx * 110;
+        track.style.transition = `transform ${durationMs}ms cubic-bezier(0.2, 0.85, 0.25, 1) ${delayMs}ms`;
+        track.style.transform = `translateY(-${finalDigit * 10}%)`;
+      });
+    });
+  });
+}
+
+function setProgressStaticWidth(targetPercent) {
+  const safePercent = Math.max(0, Math.min(100, Number(targetPercent) || 0));
+
+  if (progressAnimRaf) {
+    cancelAnimationFrame(progressAnimRaf);
+  }
+
+  progressFill.style.transition = 'none';
+  progressFill.style.width = `${safePercent}%`;
+}
+
+// 게이지 0부터 목표 퍼센트까지 차오르는 애니메이션
+function animateProgressFromZero(targetPercent) {
+  const safePercent = Math.max(0, Math.min(100, Number(targetPercent) || 0));
+
+  if (progressAnimRaf) {
+    cancelAnimationFrame(progressAnimRaf);
+  }
+
+  progressFill.style.transition = 'none';
+  progressFill.style.width = '0%';
+
+  progressAnimRaf = requestAnimationFrame(() => {
+    progressAnimRaf = requestAnimationFrame(() => {
+      progressFill.style.transition = 'width 0.75s cubic-bezier(0.22, 1, 0.36, 1)';
+      progressFill.style.width = `${safePercent}%`;
+    });
+  });
+}
+
 function getModalElement(type) {
   if (type === 'reward') return rewardModal;
   if (type === 'logs') return logsModal;
@@ -376,7 +481,13 @@ window.addEventListener('popstate', () => {
 
 // 로그인 → 메인 스티커 판 전환 (아래에서 위로 올라오는 애니메이션)
 function enterBoardView(session, data, options = {}) {
-  const { showWelcomeToast = false, animateSlideUp = false } = options;
+  const { showWelcomeToast = false, animateSlideUp = false, isFreshLogin = false } = options;
+
+  if (isFreshLogin) {
+    hasRenderedBoardOnce = false;
+    lastRenderedStickerCount = null;
+    lastRenderedPercent = null;
+  }
 
   currentSession = session;
   savePersistentSession(session);
@@ -418,6 +529,9 @@ function logoutToAuthScreen() {
 
   currentSession = null;
   lastRefreshedAt = '';
+  hasRenderedBoardOnce = false;
+  lastRenderedStickerCount = null;
+  lastRenderedPercent = null;
   clearPersistentSession();
   restoringSection.classList.add('hidden');
   registerSection.classList.add('hidden');
@@ -468,7 +582,7 @@ async function restoreSessionOnBoot() {
     });
 
     if (data.status === 'success') {
-      enterBoardView(saved, data, { showWelcomeToast: false, animateSlideUp: false });
+      enterBoardView(saved, data, { showWelcomeToast: false, animateSlideUp: false, isFreshLogin: true });
     } else {
       clearPersistentSession();
       currentSession = null;
@@ -627,7 +741,11 @@ loginForm.addEventListener('submit', async (e) => {
 
     if (data.status === 'success') {
       loginForm.reset();
-      enterBoardView({ username, password }, data, { showWelcomeToast: true, animateSlideUp: true });
+      enterBoardView({ username, password }, data, {
+        showWelcomeToast: true,
+        animateSlideUp: true,
+        isFreshLogin: true
+      });
     } else {
       showToast(data.message || '로그인에 실패했습니다.', 3000);
     }
@@ -701,27 +819,45 @@ function renderLogsList(logs) {
 }
 
 function renderBoard(student, goalCount, rewards, logs) {
-  const count = Number(student.stickers) || 0;
-  const percent = Math.min(100, Math.round((count / goalCount) * 100));
-  const remain = Math.max(0, goalCount - count);
+  const count = Math.max(0, Number(student.stickers) || 0);
+  const safeGoal = Math.max(1, Number(goalCount) || 30);
+  const percent = Math.min(100, Math.round((count / safeGoal) * 100));
+  const remain = Math.max(0, safeGoal - count);
 
-  userIdBadge.textContent = `@${student.username}`;
-  studentGreeting.textContent = `${student.name}의 스티커 판`;
-  stickerCountTitle.textContent = `${count} / ${goalCount}개 모았어요`;
-  percentBadge.textContent = `${percent}%`;
-  progressFill.style.width = `${percent}%`;
+  const isFirstRender = !hasRenderedBoardOnce;
+  const prevCount = lastRenderedStickerCount === null ? 0 : lastRenderedStickerCount;
+  const stickerCountChanged = lastRenderedStickerCount !== count;
+  const percentChanged = lastRenderedPercent !== percent;
+
+  userIdBadge.textContent = `#${student.username}`;
+  studentGreeting.textContent = `${student.name} 학생`;
+
+  if (isFirstRender || stickerCountChanged) {
+    buildOdometerDigits(count);
+  } else {
+    setOdometerStaticValue(count);
+  }
+
+  if (isFirstRender || percentChanged) {
+    animateProgressFromZero(percent);
+  } else {
+    setProgressStaticWidth(percent);
+  }
+
   lastRefreshedText.textContent = lastRefreshedAt ? `마지막 새로고침: ${lastRefreshedAt}` : '마지막 새로고침: -';
   updatedAtText.textContent = student.updatedAt ? `스티커 반영: ${student.updatedAt}` : '';
 
   if (remain === 0) {
     goalHint.textContent = '목표 스티커를 모두 달성했어요!';
   } else {
-    goalHint.textContent = `목표 달성까지 ${remain}개 남았어요! (10·20·30개 마다 선물)`;
+    goalHint.textContent = `목표 달성까지 ${remain}개 남았어요!`;
   }
 
-  const maxStickerNum = Math.max(goalCount, count);
+  const maxStickerNum = Math.max(safeGoal, count);
   const totalRows = Math.max(1, Math.ceil(maxStickerNum / 10));
   stickerRowsContainer.innerHTML = '';
+
+  const newlyAddedStart = !isFirstRender && count > prevCount ? prevCount + 1 : null;
 
   for (let r = 0; r < totalRows; r++) {
     const startNum = r * 10 + 1;
@@ -746,7 +882,20 @@ function renderBoard(student, goalCount, rewards, logs) {
       const isStamped = num <= count;
       const isMilestoneEnd = num % 10 === 0;
 
-      slot.className = `sticker-slot ${isStamped ? 'stamped' : ''} ${isMilestoneEnd ? 'milestone-end' : ''}`;
+      let popClass = '';
+      if (isStamped && isFirstRender) {
+        popClass = 'stamp-pop';
+        const stepIndex = num - 1;
+        const delayMs = Math.min(stepIndex * 45, 900);
+        slot.style.setProperty('--stamp-delay', `${delayMs}ms`);
+      } else if (isStamped && newlyAddedStart !== null && num >= newlyAddedStart) {
+        popClass = 'stamp-pop';
+        const addedIndex = num - newlyAddedStart;
+        const delayMs = Math.min(addedIndex * 65, 650);
+        slot.style.setProperty('--stamp-delay', `${delayMs}ms`);
+      }
+
+      slot.className = `sticker-slot ${isStamped ? 'stamped' : ''} ${isMilestoneEnd ? 'milestone-end' : ''} ${popClass}`;
       if (isStamped) {
         slot.innerHTML = `<img src="mymelody.png" alt="스티커" onerror="this.outerHTML='★'" />`;
       } else {
@@ -759,6 +908,10 @@ function renderBoard(student, goalCount, rewards, logs) {
     rowBlock.appendChild(tenGrid);
     stickerRowsContainer.appendChild(rowBlock);
   }
+
+  hasRenderedBoardOnce = true;
+  lastRenderedStickerCount = count;
+  lastRenderedPercent = percent;
 
   renderLogsList(logs);
 }
