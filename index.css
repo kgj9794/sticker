@@ -36,6 +36,33 @@ html, body {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pink-main) var(--pink-bg);
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 8px;
+}
+
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track {
+  background: var(--pink-bg);
+  border-radius: 999px;
+}
+
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb {
+  background: var(--pink-main);
+  border: 1.5px solid var(--outline-brown);
+  border-radius: 999px;
+}
+
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover,
+html::-webkit-scrollbar-thumb:active,
+body::-webkit-scrollbar-thumb:active {
+  background: var(--pink-deep);
 }
 
 body.modal-open {
@@ -587,6 +614,7 @@ input:focus {
 }
 
 .sticker-slot {
+  position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
   min-width: 0;
@@ -643,6 +671,59 @@ input:focus {
 .sticker-slot.stamped.stamp-pop {
   opacity: 0;
   animation: stickerStampPop 0.36s cubic-bezier(0.22, 1, 0.36, 1) var(--stamp-delay, 0ms) forwards;
+}
+
+/* 스티커 차감/소멸 시 '펑' 하고 터지며 사라지는 애니메이션 */
+@keyframes stickerPopBurst {
+  0% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  38% {
+    opacity: 1;
+    transform: scale(1.36) rotate(10deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.15) rotate(-16deg);
+  }
+}
+
+@keyframes stickerSlotFlashBurst {
+  0% {
+    background: var(--pink-light);
+    border-color: var(--outline-brown);
+    box-shadow: 0 0 0 0 rgba(244, 114, 155, 0.75);
+  }
+  40% {
+    background: #FFD6E5;
+    border-color: var(--pink-deep);
+    box-shadow: 0 0 0 7px rgba(244, 114, 155, 0);
+  }
+  100% {
+    background: var(--pink-bg);
+    box-shadow: 0 0 0 0 rgba(244, 114, 155, 0);
+  }
+}
+
+.sticker-slot.pop-burst {
+  animation: stickerSlotFlashBurst 0.42s ease-out var(--pop-delay, 0ms) forwards;
+}
+
+.sticker-pop-sprite {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  animation: stickerPopBurst 0.42s cubic-bezier(0.16, 1, 0.3, 1) var(--pop-delay, 0ms) forwards;
+}
+
+.sticker-pop-sprite img {
+  width: 85%;
+  height: 85%;
+  object-fit: contain;
 }
 
 @media (min-width: 540px) {
