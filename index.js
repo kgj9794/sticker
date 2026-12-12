@@ -10,6 +10,8 @@ const boardSection = document.getElementById('boardSection');
 const openRegisterBtn = document.getElementById('openRegisterBtn');
 const backToLoginBtn = document.getElementById('backToLoginBtn');
 const loginForm = document.getElementById('loginForm');
+const loginSubmitBtn = document.getElementById('loginSubmitBtn');
+const loginSubmitLabel = loginSubmitBtn.querySelector('.btn-label');
 const registerForm = document.getElementById('registerForm');
 const authNotice = document.getElementById('authNotice');
 const registerNotice = document.getElementById('registerNotice');
@@ -127,7 +129,7 @@ let currentState = {
   });
 })();
 
-// 팝업 열린 상태에서 뒷화면(메인화면) 및 고정 헤더 드래그/터치 스크롤 차단
+// 팝업 열린 상태에서 뒷화면(메인화면) 및 고정 헤더(.modal-header-fixed) 드래그/터치 스크롤 차단
 function bindModalDragGuard(backdropEl) {
   const bodyEl = backdropEl.querySelector('.modal-body');
 
@@ -252,6 +254,14 @@ function showToast(message, autoHideMs = 3000) {
         toast.classList.add('hidden');
       }, 220);
     }, autoHideMs);
+  }
+}
+
+function setLoginButtonLoading(isLoading) {
+  loginSubmitBtn.disabled = isLoading;
+  loginSubmitBtn.classList.toggle('is-loading', isLoading);
+  if (loginSubmitLabel) {
+    loginSubmitLabel.textContent = isLoading ? '로그인 시도 중..' : '로그인하기';
   }
 }
 
@@ -606,6 +616,8 @@ loginForm.addEventListener('submit', async (e) => {
     return;
   }
 
+  setLoginButtonLoading(true);
+
   try {
     const data = await postApi({
       action: 'loginStudent',
@@ -621,6 +633,8 @@ loginForm.addEventListener('submit', async (e) => {
     }
   } catch (err) {
     showToast('서버 연결에 실패했습니다.', 3000);
+  } finally {
+    setLoginButtonLoading(false);
   }
 });
 
@@ -666,20 +680,21 @@ async function refreshMyBoard() {
 function renderLogsList(logs) {
   myLogsList.innerHTML = '';
   if (!logs || logs.length === 0) {
-    myLogsList.innerHTML = '<li class="log-item"><span>아직 기록된 칭찬 내역이 없어요.</span></li>';
+    myLogsList.innerHTML = '<li class="log-item"><div class="log-content"><span class="log-reason">아직 기록된 칭찬 내역이 없어요.</span></div></li>';
     return;
   }
 
   logs.forEach(log => {
     const isPlus = log.delta > 0;
+    const periodText = log.period || log.timestamp || '';
     const li = document.createElement('li');
     li.className = 'log-item';
     li.innerHTML = `
-      <div>
-        <span class="log-delta ${isPlus ? 'plus' : 'minus'}">${isPlus ? '+' + log.delta : log.delta}</span>
-        <span>${escapeHtml(log.reason)}</span>
+      <span class="log-delta ${isPlus ? 'plus' : 'minus'}">${isPlus ? '+' + log.delta : log.delta}</span>
+      <div class="log-content">
+        <span class="log-reason">${escapeHtml(log.reason)}</span>
+        ${periodText ? `<span class="log-time">${escapeHtml(periodText)}</span>` : ''}
       </div>
-      <span class="log-time">${escapeHtml(log.timestamp)}</span>
     `;
     myLogsList.appendChild(li);
   });
