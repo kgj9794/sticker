@@ -178,7 +178,7 @@ input:focus {
 .ribbon-badge.small {
   font-size: 0.74rem;
   padding: 3px 10px;
-  margin-bottom: 4px;
+  margin-bottom: 8px;
 }
 
 .auth-card h1 {
@@ -397,20 +397,57 @@ input:focus {
 .summary-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin-bottom: 12px;
 }
 
-.summary-head h2 {
-  font-size: 1.3rem;
+.summary-head h2.progress-count-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  font-size: 1.32rem;
+  line-height: 1.25;
   color: var(--outline-brown);
+}
+
+/* 테두리 없는 깔끔한 오도미터 숫자 애니메이션 */
+.odometer-number {
+  display: inline-flex;
+  align-items: center;
+  height: 1.2em;
+  overflow: hidden;
+  color: inherit;
+  vertical-align: bottom;
+}
+
+.odometer-digit-slot {
+  display: inline-block;
+  height: 1.2em;
+  line-height: 1.2em;
+  overflow: hidden;
+  width: 0.6em;
+  text-align: center;
+}
+
+.odometer-digit-track {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(0%);
+  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.odometer-digit-track span {
+  display: block;
+  height: 1.2em;
+  line-height: 1.2em;
 }
 
 .summary-right {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .gift-btn {
@@ -461,7 +498,7 @@ input:focus {
   height: 100%;
   background: linear-gradient(90deg, var(--pink-main), var(--pink-deep));
   border-radius: 999px;
-  transition: width 0.45s ease;
+  transition: width 0.75s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .goal-hint {
@@ -478,9 +515,8 @@ input:focus {
   margin-bottom: 10px;
 }
 
-.section-header h3 {
-  font-size: 1.15rem;
-  color: var(--outline-brown);
+.section-header .ribbon-badge.small {
+  margin-bottom: 0;
 }
 
 .board-footer-meta {
@@ -583,6 +619,30 @@ input:focus {
   width: 85%;
   height: 85%;
   object-fit: contain;
+}
+
+/* 스티커 '팡' 찍히는 애니메이션 */
+@keyframes stickerStampPop {
+  0% {
+    opacity: 0;
+    transform: scale(1.75) rotate(-12deg);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(0.88) rotate(4deg);
+  }
+  80% {
+    transform: scale(1.08) rotate(-2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.sticker-slot.stamped.stamp-pop {
+  opacity: 0;
+  animation: stickerStampPop 0.36s cubic-bezier(0.22, 1, 0.36, 1) var(--stamp-delay, 0ms) forwards;
 }
 
 @media (min-width: 540px) {
