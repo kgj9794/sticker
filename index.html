@@ -125,12 +125,14 @@
         <div class="summary-head">
           <div>
             <span class="ribbon-badge small">MY PROGRESS</span>
-            <h2 id="stickerCountTitle">0 / 30개 모았어요</h2>
+            <h2 id="stickerCountTitle" class="progress-count-heading">
+              <span id="stickerOdometer" class="odometer-number" aria-label="0">0</span>
+              <span>개 모았어요</span>
+            </h2>
           </div>
           <div class="summary-right">
             <button type="button" id="rewardGiftBtn" class="gift-btn" aria-label="10개 단위 선물 안내">🎁</button>
             <button type="button" id="logsListBtn" class="gift-btn list-btn" aria-label="내 칭찬 기록 보기">📋</button>
-            <span id="percentBadge" class="percent-pill">0%</span>
           </div>
         </div>
 
@@ -143,7 +145,7 @@
       <!-- 한 행에 10개씩 표시되는 스티커 판 -->
       <section class="board-card">
         <div class="section-header">
-          <h3>마이멜로디 스티커 판</h3>
+          <span class="ribbon-badge small">STICKER BOARD</span>
         </div>
 
         <div id="stickerRowsContainer" class="sticker-rows-container"></div>
