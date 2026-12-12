@@ -79,6 +79,16 @@ input:focus {
   text-align: center;
 }
 
+.restoring-card h2 {
+  font-size: 1.45rem;
+  color: var(--outline-brown);
+  margin-bottom: 6px;
+}
+
+.restoring-card .auth-desc {
+  margin-bottom: 4px;
+}
+
 .char-ring {
   width: 92px;
   height: 92px;
