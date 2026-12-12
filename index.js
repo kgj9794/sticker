@@ -4,19 +4,22 @@ const STUDENT_SESSION_STORAGE_KEY = 'mymelody_sticker_student_session_v1';
 
 const restoringSection = document.getElementById('restoringSection');
 const authSection = document.getElementById('authSection');
+const registerSection = document.getElementById('registerSection');
 const boardSection = document.getElementById('boardSection');
 
-const tabLogin = document.getElementById('tabLogin');
-const tabRegister = document.getElementById('tabRegister');
+const openRegisterBtn = document.getElementById('openRegisterBtn');
+const backToLoginBtn = document.getElementById('backToLoginBtn');
 const loginForm = document.getElementById('loginForm');
 const registerForm = document.getElementById('registerForm');
 const authNotice = document.getElementById('authNotice');
+const registerNotice = document.getElementById('registerNotice');
 
 const loginId = document.getElementById('loginId');
 const loginPw = document.getElementById('loginPw');
 const regName = document.getElementById('regName');
 const regId = document.getElementById('regId');
 const regPw = document.getElementById('regPw');
+const regPwConfirm = document.getElementById('regPwConfirm');
 
 const userIdBadge = document.getElementById('userIdBadge');
 const studentGreeting = document.getElementById('studentGreeting');
@@ -36,16 +39,138 @@ const rewardGiftBtn = document.getElementById('rewardGiftBtn');
 const closeRewardModalBtn = document.getElementById('closeRewardModalBtn');
 const modalRewardList = document.getElementById('modalRewardList');
 
+const logsModal = document.getElementById('logsModal');
+const logsListBtn = document.getElementById('logsListBtn');
+const closeLogsModalBtn = document.getElementById('closeLogsModalBtn');
+
 const toast = document.getElementById('toast');
 
 let currentSession = null;
 let lastRefreshedAt = '';
-let isClosingModalByHistory = false;
+let isHandlingHistory = false;
+let activeModalType = null; // 'reward' | 'logs' | null
+let modalTouchStartY = 0;
 let currentState = {
   stickers: 0,
   goalCount: 30,
-  rewards: {}
+  rewards: {},
+  logs: []
 };
+
+// PWA 서비스 워커 등록
+(function registerPwaServiceWorker() {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch((err) => {
+        console.warn('서비스 워커 등록 실패:', err);
+      });
+    });
+  }
+})();
+
+// 전체 항목 복사 / 선택 / 우클릭·길게누르기 메뉴 차단 (크롬, 삼성인터넷, 사파리 대응)
+(function preventCopyAndSelection() {
+  document.addEventListener('copy', (e) => {
+    if (e.target && e.target.tagName === 'INPUT') return;
+    e.preventDefault();
+  });
+
+  document.addEventListener('cut', (e) => {
+    if (e.target && e.target.tagName === 'INPUT') return;
+    e.preventDefault();
+  });
+
+  document.addEventListener('selectstart', (e) => {
+    if (e.target && e.target.tagName === 'INPUT') return;
+    e.preventDefault();
+  });
+
+  document.addEventListener('contextmenu', (e) => {
+    if (e.target && e.target.tagName === 'INPUT') return;
+    e.preventDefault();
+  });
+})();
+
+// 핀치 줌 / 멀티터치 줌 / 더블탭 줌 차단 (크롬, 삼성인터넷, 사파리 대응)
+(function preventMobileZoom() {
+  document.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches && e.touches.length > 1) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  let lastTouchEnd = 0;
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      const now = Date.now();
+      if (now - lastTouchEnd <= 300) {
+        e.preventDefault();
+      }
+      lastTouchEnd = now;
+    },
+    { passive: false }
+  );
+
+  document.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+  });
+
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((evtName) => {
+    document.addEventListener(evtName, (e) => {
+      e.preventDefault();
+    });
+  });
+})();
+
+// 팝업 열린 상태에서 뒷화면(메인화면) 및 고정 헤더 드래그/터치 스크롤 차단
+function bindModalDragGuard(backdropEl) {
+  const bodyEl = backdropEl.querySelector('.modal-body');
+
+  backdropEl.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches && e.touches.length === 1) {
+        modalTouchStartY = e.touches[0].clientY;
+      }
+    },
+    { passive: true }
+  );
+
+  backdropEl.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!isAnyModalOpen()) return;
+      if (!bodyEl || !bodyEl.contains(e.target)) {
+        e.preventDefault();
+        return;
+      }
+
+      const canScroll = bodyEl.scrollHeight > bodyEl.clientHeight;
+      if (!canScroll) {
+        e.preventDefault();
+        return;
+      }
+
+      const currentY = e.touches[0].clientY;
+      const deltaY = currentY - modalTouchStartY;
+      const atTop = bodyEl.scrollTop <= 0;
+      const atBottom = bodyEl.scrollTop + bodyEl.clientHeight >= bodyEl.scrollHeight - 1;
+
+      if ((atTop && deltaY > 0) || (atBottom && deltaY < 0)) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+}
+
+bindModalDragGuard(rewardModal);
+bindModalDragGuard(logsModal);
 
 // 영구 세션 저장 / 조회 / 삭제
 function savePersistentSession(session) {
@@ -101,67 +226,215 @@ function formatNowKorean(date = new Date()) {
   return `${year}년 ${month}월 ${day}일 ${period} ${hour12}시 ${minute}분`;
 }
 
-function showToast(message, autoHideMs = 2200) {
-  toast.textContent = message;
-  toast.classList.remove('hidden');
+function hideToastImmediately() {
   clearTimeout(toast._timer);
+  clearTimeout(toast._closeTimer);
+  toast.classList.remove('closing');
+  toast.classList.add('hidden');
+}
+
+// 아래에서 위로 올라와 3초 유지된 뒤 아래로 내려가며 사라지는 토스트 알림
+function showToast(message, autoHideMs = 3000) {
+  clearTimeout(toast._timer);
+  clearTimeout(toast._closeTimer);
+
+  toast.classList.remove('closing');
+  toast.classList.add('hidden');
+  toast.textContent = message;
+  void toast.offsetWidth;
+  toast.classList.remove('hidden');
+
   if (autoHideMs > 0) {
     toast._timer = setTimeout(() => {
-      toast.classList.add('hidden');
+      toast.classList.add('closing');
+      toast._closeTimer = setTimeout(() => {
+        toast.classList.remove('closing');
+        toast.classList.add('hidden');
+      }, 220);
     }, autoHideMs);
   }
 }
 
-function isRewardModalOpen() {
-  return !rewardModal.classList.contains('hidden');
+function getModalElement(type) {
+  if (type === 'reward') return rewardModal;
+  if (type === 'logs') return logsModal;
+  return null;
 }
 
-// 브라우저/기기 뒤로가기 처리: 선물 안내 팝업이 열려 있으면 팝업만 닫고 스티커 판 화면으로 복귀
-window.addEventListener('popstate', () => {
-  if (isRewardModalOpen()) {
-    isClosingModalByHistory = true;
-    rewardModal.classList.add('hidden');
+function isAnyModalOpen() {
+  return Boolean(activeModalType);
+}
+
+// 팝업 열기 (아래 → 위로 등장 + 뒷화면 스크롤/드래그 잠금)
+function openModalWithAnimation(type) {
+  const target = getModalElement(type);
+  if (!target) return;
+
+  if (activeModalType && activeModalType !== type) {
+    hideModalElementImmediate(activeModalType);
+  }
+
+  const bodyEl = target.querySelector('.modal-body');
+  if (bodyEl) bodyEl.scrollTop = 0;
+
+  activeModalType = type;
+  document.body.classList.add('modal-open');
+  clearTimeout(target._closeTimer);
+  target.classList.remove('closing');
+  target.classList.remove('hidden');
+  void target.offsetWidth;
+  window.history.pushState({ modal: type }, '', `#${type}`);
+}
+
+function hideModalElementImmediate(type) {
+  const target = getModalElement(type);
+  if (!target) return;
+  clearTimeout(target._closeTimer);
+  target.classList.remove('closing');
+  target.classList.add('hidden');
+  if (activeModalType === type) {
+    activeModalType = null;
+  }
+  if (!activeModalType) {
+    document.body.classList.remove('modal-open');
+  }
+}
+
+// 팝업 닫기 (위 → 아래로 내려가며 퇴장 + 뒷화면 잠금 해제)
+function closeModalWithAnimation(type = activeModalType, syncHistory = true) {
+  if (!type) return;
+  const target = getModalElement(type);
+  if (!target || target.classList.contains('hidden')) return;
+
+  if (activeModalType === type) {
+    activeModalType = null;
+  }
+  if (!activeModalType) {
+    document.body.classList.remove('modal-open');
+  }
+
+  clearTimeout(target._closeTimer);
+  target.classList.add('closing');
+  target._closeTimer = setTimeout(() => {
+    target.classList.remove('closing');
+    target.classList.add('hidden');
+  }, 220);
+
+  if (syncHistory && !isHandlingHistory && window.history.state && window.history.state.modal === type) {
+    isHandlingHistory = true;
+    window.history.back();
     setTimeout(() => {
-      isClosingModalByHistory = false;
+      isHandlingHistory = false;
+    }, 0);
+  }
+}
+
+function isRegisterScreenOpen() {
+  return !registerSection.classList.contains('hidden');
+}
+
+function showRegisterScreenOnly() {
+  authSection.classList.add('hidden');
+  registerSection.classList.remove('hidden');
+  hideNotice();
+  hideRegisterNotice();
+  window.history.pushState({ authView: 'register' }, '', '#register');
+  regName.focus();
+}
+
+// 브라우저/기기 뒤로가기 처리
+window.addEventListener('popstate', () => {
+  if (isAnyModalOpen()) {
+    isHandlingHistory = true;
+    closeModalWithAnimation(activeModalType, false);
+    setTimeout(() => {
+      isHandlingHistory = false;
+    }, 0);
+    return;
+  }
+
+  if (isRegisterScreenOpen()) {
+    isHandlingHistory = true;
+    registerSection.classList.add('hidden');
+    authSection.classList.remove('hidden');
+    hideRegisterNotice();
+    setTimeout(() => {
+      isHandlingHistory = false;
     }, 0);
   }
 });
 
-function enterBoardView(session, data) {
+// 로그인 → 메인 스티커 판 전환 (아래에서 위로 올라오는 애니메이션)
+function enterBoardView(session, data, options = {}) {
+  const { showWelcomeToast = false, animateSlideUp = false } = options;
+
   currentSession = session;
   savePersistentSession(session);
   lastRefreshedAt = formatNowKorean();
   currentState = {
     stickers: Number(data.student.stickers) || 0,
     goalCount: Number(data.goalCount) || 30,
-    rewards: data.rewards || {}
+    rewards: data.rewards || {},
+    logs: data.logs || []
   };
 
-  renderBoard(data.student, currentState.goalCount, currentState.rewards, data.logs || []);
+  renderBoard(data.student, currentState.goalCount, currentState.rewards, currentState.logs);
   restoringSection.classList.add('hidden');
   authSection.classList.add('hidden');
+  authSection.classList.remove('screen-enter-up', 'screen-exit-down');
+  registerSection.classList.add('hidden');
+
   boardSection.classList.remove('hidden');
+  boardSection.classList.remove('screen-enter-up', 'screen-exit-down');
+  if (animateSlideUp) {
+    void boardSection.offsetWidth;
+    boardSection.classList.add('screen-enter-up');
+    setTimeout(() => {
+      boardSection.classList.remove('screen-enter-up');
+    }, 340);
+  }
+
+  if (showWelcomeToast && data.student && data.student.name) {
+    showToast(`${data.student.name} 학생 환영합니다!`, 3000);
+  }
 }
 
+// 로그아웃 → 로그인 화면 전환 (위에서 아래로 내려가는 애니메이션)
 function logoutToAuthScreen() {
-  if (isRewardModalOpen()) {
-    rewardModal.classList.add('hidden');
-    if (window.history.state && window.history.state.modal === 'reward') {
-      isClosingModalByHistory = true;
-      window.history.back();
-      setTimeout(() => {
-        isClosingModalByHistory = false;
-      }, 0);
-    }
+  if (isAnyModalOpen()) {
+    hideModalElementImmediate(activeModalType);
   }
+  document.body.classList.remove('modal-open');
+
   currentSession = null;
   lastRefreshedAt = '';
   clearPersistentSession();
-  toast.classList.add('hidden');
   restoringSection.classList.add('hidden');
-  boardSection.classList.add('hidden');
-  authSection.classList.remove('hidden');
+  registerSection.classList.add('hidden');
   hideNotice();
+  hideRegisterNotice();
+
+  const wasBoardVisible = !boardSection.classList.contains('hidden');
+  if (wasBoardVisible) {
+    boardSection.classList.remove('screen-enter-up');
+    boardSection.classList.add('screen-exit-down');
+    setTimeout(() => {
+      boardSection.classList.remove('screen-exit-down');
+      boardSection.classList.add('hidden');
+
+      authSection.classList.remove('hidden');
+      authSection.classList.remove('screen-exit-down');
+      authSection.classList.add('screen-enter-up');
+      setTimeout(() => {
+        authSection.classList.remove('screen-enter-up');
+      }, 340);
+    }, 240);
+  } else {
+    boardSection.classList.add('hidden');
+    authSection.classList.remove('hidden');
+  }
+
+  showToast('로그아웃 하였습니다.', 3000);
 }
 
 // 앱 시작 / 페이지 새로고침 시 저장된 세션 자동 복원
@@ -174,6 +447,7 @@ async function restoreSessionOnBoot() {
   }
 
   authSection.classList.add('hidden');
+  registerSection.classList.add('hidden');
   restoringSection.classList.remove('hidden');
 
   try {
@@ -184,35 +458,40 @@ async function restoreSessionOnBoot() {
     });
 
     if (data.status === 'success') {
-      enterBoardView(saved, data);
+      enterBoardView(saved, data, { showWelcomeToast: false, animateSlideUp: false });
     } else {
-      logoutToAuthScreen();
+      clearPersistentSession();
+      currentSession = null;
+      lastRefreshedAt = '';
+      restoringSection.classList.add('hidden');
+      registerSection.classList.add('hidden');
+      boardSection.classList.add('hidden');
+      authSection.classList.remove('hidden');
       if (data.message) {
-        showNotice(data.message, false);
+        showToast(data.message, 3000);
       }
     }
   } catch (err) {
     console.error('자동 로그인 복원 오류:', err);
     restoringSection.classList.add('hidden');
     authSection.classList.remove('hidden');
-    showNotice('서버와 연결하지 못했습니다. 잠시 후 다시 시도해주세요.', false);
+    showToast('서버와 연결하지 못했습니다.', 3000);
   }
 }
 
-tabLogin.addEventListener('click', () => {
-  tabLogin.classList.add('active');
-  tabRegister.classList.remove('active');
-  loginForm.classList.remove('hidden');
-  registerForm.classList.add('hidden');
-  hideNotice();
-});
+openRegisterBtn.addEventListener('click', showRegisterScreenOnly);
 
-tabRegister.addEventListener('click', () => {
-  tabRegister.classList.add('active');
-  tabLogin.classList.remove('active');
-  registerForm.classList.remove('hidden');
-  loginForm.classList.add('hidden');
-  hideNotice();
+backToLoginBtn.addEventListener('click', () => {
+  registerSection.classList.add('hidden');
+  authSection.classList.remove('hidden');
+  hideRegisterNotice();
+  if (!isHandlingHistory && window.history.state && window.history.state.authView === 'register') {
+    isHandlingHistory = true;
+    window.history.back();
+    setTimeout(() => {
+      isHandlingHistory = false;
+    }, 0);
+  }
 });
 
 function showNotice(msg, isSuccess = false) {
@@ -225,6 +504,16 @@ function hideNotice() {
   authNotice.textContent = '';
 }
 
+function showRegisterNotice(msg, isSuccess = false) {
+  registerNotice.textContent = msg;
+  registerNotice.className = `notice-box ${isSuccess ? 'success' : ''}`;
+}
+
+function hideRegisterNotice() {
+  registerNotice.className = 'notice-box hidden';
+  registerNotice.textContent = '';
+}
+
 async function postApi(payload) {
   const res = await fetch(GAS_WEB_APP_URL, {
     method: 'POST',
@@ -234,13 +523,45 @@ async function postApi(payload) {
   return await res.json();
 }
 
+// 회원가입 신청 (비밀번호와 비밀번호 확인 일치 검사 + 토스트 알림)
 registerForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  hideNotice();
+  hideRegisterNotice();
 
   const name = regName.value.trim();
   const username = regId.value.trim().toLowerCase();
   const password = regPw.value;
+  const passwordConfirm = regPwConfirm.value;
+
+  if (!name) {
+    showToast('이름을 입력하세요', 3000);
+    regName.focus();
+    return;
+  }
+
+  if (!username) {
+    showToast('아이디를 입력하세요', 3000);
+    regId.focus();
+    return;
+  }
+
+  if (!password) {
+    showToast('비밀번호를 입력하세요', 3000);
+    regPw.focus();
+    return;
+  }
+
+  if (password.length < 4) {
+    showToast('비밀번호는 4자 이상 입력하세요', 3000);
+    regPw.focus();
+    return;
+  }
+
+  if (password !== passwordConfirm) {
+    showToast('비밀번호와 비밀번호 확인이 다릅니다', 3000);
+    regPwConfirm.focus();
+    return;
+  }
 
   try {
     const data = await postApi({
@@ -252,21 +573,38 @@ registerForm.addEventListener('submit', async (e) => {
 
     if (data.status === 'success') {
       registerForm.reset();
+      registerSection.classList.add('hidden');
+      authSection.classList.remove('hidden');
       showNotice(data.message, true);
+      showToast(data.message, 3000);
     } else {
-      showNotice(data.message || '신청 처리에 실패했습니다.', false);
+      const errMsg = data.message || '신청 처리에 실패했습니다.';
+      showToast(errMsg, 3000);
     }
   } catch (err) {
-    showNotice('서버 연결에 실패했습니다. GAS URL을 확인해주세요.', false);
+    showToast('서버 연결에 실패했습니다.', 3000);
   }
 });
 
+// 로그인 (required 대신 토스트 알림으로 안내)
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   hideNotice();
 
   const username = loginId.value.trim().toLowerCase();
   const password = loginPw.value;
+
+  if (!username) {
+    showToast('아이디를 입력하세요', 3000);
+    loginId.focus();
+    return;
+  }
+
+  if (!password) {
+    showToast('비밀번호를 입력하세요', 3000);
+    loginPw.focus();
+    return;
+  }
 
   try {
     const data = await postApi({
@@ -277,12 +615,12 @@ loginForm.addEventListener('submit', async (e) => {
 
     if (data.status === 'success') {
       loginForm.reset();
-      enterBoardView({ username, password }, data);
+      enterBoardView({ username, password }, data, { showWelcomeToast: true, animateSlideUp: true });
     } else {
-      showNotice(data.message || '로그인에 실패했습니다.', false);
+      showToast(data.message || '로그인에 실패했습니다.', 3000);
     }
   } catch (err) {
-    showNotice('서버 연결에 실패했습니다. GAS URL을 확인해주세요.', false);
+    showToast('서버 연결에 실패했습니다.', 3000);
   }
 });
 
@@ -303,18 +641,48 @@ async function refreshMyBoard() {
       currentState = {
         stickers: Number(data.student.stickers) || 0,
         goalCount: Number(data.goalCount) || 30,
-        rewards: data.rewards || {}
+        rewards: data.rewards || {},
+        logs: data.logs || []
       };
-      renderBoard(data.student, currentState.goalCount, currentState.rewards, data.logs || []);
-      showToast(`새로고침 완료 (${doneTime})`, 2400);
+      renderBoard(data.student, currentState.goalCount, currentState.rewards, currentState.logs);
+      showToast(`새로고침 완료\n(${doneTime})`, 3000);
     } else {
-      logoutToAuthScreen();
-      if (data.message) showNotice(data.message, false);
+      clearPersistentSession();
+      currentSession = null;
+      lastRefreshedAt = '';
+      restoringSection.classList.add('hidden');
+      registerSection.classList.add('hidden');
+      boardSection.classList.add('hidden');
+      authSection.classList.remove('hidden');
+      hideToastImmediately();
+      if (data.message) showToast(data.message, 3000);
     }
   } catch (err) {
     console.error(err);
-    showToast('새로고침 실패', 2000);
+    showToast('새로고침 실패', 3000);
   }
+}
+
+function renderLogsList(logs) {
+  myLogsList.innerHTML = '';
+  if (!logs || logs.length === 0) {
+    myLogsList.innerHTML = '<li class="log-item"><span>아직 기록된 칭찬 내역이 없어요.</span></li>';
+    return;
+  }
+
+  logs.forEach(log => {
+    const isPlus = log.delta > 0;
+    const li = document.createElement('li');
+    li.className = 'log-item';
+    li.innerHTML = `
+      <div>
+        <span class="log-delta ${isPlus ? 'plus' : 'minus'}">${isPlus ? '+' + log.delta : log.delta}</span>
+        <span>${escapeHtml(log.reason)}</span>
+      </div>
+      <span class="log-time">${escapeHtml(log.timestamp)}</span>
+    `;
+    myLogsList.appendChild(li);
+  });
 }
 
 function renderBoard(student, goalCount, rewards, logs) {
@@ -377,25 +745,7 @@ function renderBoard(student, goalCount, rewards, logs) {
     stickerRowsContainer.appendChild(rowBlock);
   }
 
-  myLogsList.innerHTML = '';
-  if (!logs || logs.length === 0) {
-    myLogsList.innerHTML = '<li class="log-item"><span>아직 기록된 칭찬 내역이 없어요.</span></li>';
-    return;
-  }
-
-  logs.forEach(log => {
-    const isPlus = log.delta > 0;
-    const li = document.createElement('li');
-    li.className = 'log-item';
-    li.innerHTML = `
-      <div>
-        <span class="log-delta ${isPlus ? 'plus' : 'minus'}">${isPlus ? '+' + log.delta : log.delta}</span>
-        <span>${escapeHtml(log.reason)}</span>
-      </div>
-      <span class="log-time">${escapeHtml(log.timestamp)}</span>
-    `;
-    myLogsList.appendChild(li);
-  });
+  renderLogsList(logs);
 }
 
 function openRewardPopup() {
@@ -419,28 +769,24 @@ function openRewardPopup() {
     modalRewardList.appendChild(row);
   }
 
-  if (!isRewardModalOpen()) {
-    rewardModal.classList.remove('hidden');
-    window.history.pushState({ modal: 'reward' }, '', '#reward');
-  }
+  openModalWithAnimation('reward');
 }
 
-function closeRewardPopup() {
-  if (!isRewardModalOpen()) return;
-  rewardModal.classList.add('hidden');
-  if (!isClosingModalByHistory && window.history.state && window.history.state.modal === 'reward') {
-    isClosingModalByHistory = true;
-    window.history.back();
-    setTimeout(() => {
-      isClosingModalByHistory = false;
-    }, 0);
-  }
+function openLogsPopup() {
+  renderLogsList(currentState.logs);
+  openModalWithAnimation('logs');
 }
 
 rewardGiftBtn.addEventListener('click', openRewardPopup);
-closeRewardModalBtn.addEventListener('click', closeRewardPopup);
+closeRewardModalBtn.addEventListener('click', () => closeModalWithAnimation('reward', true));
 rewardModal.addEventListener('click', (e) => {
-  if (e.target === rewardModal) closeRewardPopup();
+  if (e.target === rewardModal) closeModalWithAnimation('reward', true);
+});
+
+logsListBtn.addEventListener('click', openLogsPopup);
+closeLogsModalBtn.addEventListener('click', () => closeModalWithAnimation('logs', true));
+logsModal.addEventListener('click', (e) => {
+  if (e.target === logsModal) closeModalWithAnimation('logs', true);
 });
 
 refreshBtn.addEventListener('click', refreshMyBoard);
