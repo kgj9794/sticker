@@ -2,9 +2,14 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#FFB7C5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="칭찬 스티커" />
   <title>마이멜로디 칭찬 스티커</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="mymelody.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet" />
@@ -23,7 +28,7 @@
     </div>
   </section>
 
-  <!-- 메인(로그인 / 계정 생성) 화면 -->
+  <!-- 메인 로그인 화면 -->
   <section id="authSection" class="auth-screen">
     <div class="auth-card">
       <div class="char-ring">
@@ -33,42 +38,63 @@
       <h1>칭찬 스티커 로그인</h1>
       <p class="auth-desc">계정을 만들고 선생님 승인을 받으면<br />내 스티커 판과 10·20·30개 선물을 볼 수 있어요.</p>
 
-      <div class="tab-switch" role="tablist">
-        <button type="button" id="tabLogin" class="tab-btn active" role="tab">로그인</button>
-        <button type="button" id="tabRegister" class="tab-btn" role="tab">계정 만들기</button>
-      </div>
-
       <!-- 로그인 폼 -->
-      <form id="loginForm" class="auth-form">
+      <form id="loginForm" class="auth-form" novalidate>
         <div class="field">
           <label for="loginId">아이디</label>
-          <input type="text" id="loginId" placeholder="영문 소문자, 숫자" autocomplete="username" required />
+          <input type="text" id="loginId" placeholder="영문 소문자, 숫자" autocomplete="username" />
         </div>
         <div class="field">
           <label for="loginPw">비밀번호</label>
-          <input type="password" id="loginPw" placeholder="비밀번호 입력" autocomplete="current-password" required />
+          <input type="password" id="loginPw" placeholder="비밀번호 입력" autocomplete="current-password" />
         </div>
         <button type="submit" class="btn-primary">로그인하기</button>
       </form>
 
-      <!-- 계정 생성 신청 폼 -->
-      <form id="registerForm" class="auth-form hidden">
+      <!-- 로그인하기 버튼 아래 계정 만들기 이동 버튼 -->
+      <div class="signup-below-wrap">
+        <button type="button" id="openRegisterBtn" class="btn-secondary-outline">계정 만들기</button>
+      </div>
+
+      <div id="authNotice" class="notice-box hidden"></div>
+    </div>
+  </section>
+
+  <!-- 계정 만들기 단독 화면 -->
+  <section id="registerSection" class="auth-screen hidden">
+    <div class="auth-card">
+      <div class="char-ring">
+        <img src="mymelody.png" alt="마이멜로디" class="char-img" onerror="this.style.display='none'" />
+      </div>
+      <span class="ribbon-badge">NEW ACCOUNT</span>
+      <h1>계정 만들기</h1>
+      <p class="auth-desc">이름과 아이디, 비밀번호를 입력해<br />선생님께 계정 승인을 요청하세요.</p>
+
+      <form id="registerForm" class="auth-form" novalidate>
         <div class="field">
           <label for="regName">이름</label>
-          <input type="text" id="regName" placeholder="이름 입력" required />
+          <input type="text" id="regName" placeholder="이름 입력" />
         </div>
         <div class="field">
           <label for="regId">아이디</label>
-          <input type="text" id="regId" placeholder="3~20자 (영문 소문자, 숫자, _)" autocomplete="username" required />
+          <input type="text" id="regId" placeholder="3~20자 (영문 소문자, 숫자, _)" autocomplete="username" />
         </div>
         <div class="field">
           <label for="regPw">비밀번호</label>
-          <input type="password" id="regPw" placeholder="4자 이상 입력" autocomplete="new-password" required />
+          <input type="password" id="regPw" placeholder="4자 이상 입력" autocomplete="new-password" />
+        </div>
+        <div class="field">
+          <label for="regPwConfirm">비밀번호 확인</label>
+          <input type="password" id="regPwConfirm" placeholder="비밀번호를 한 번 더 입력" autocomplete="new-password" />
         </div>
         <button type="submit" class="btn-ribbon">계정 승인 요청하기</button>
       </form>
 
-      <div id="authNotice" class="notice-box hidden"></div>
+      <div class="signup-below-wrap">
+        <button type="button" id="backToLoginBtn" class="btn-secondary-outline">로그인 화면으로 돌아가기</button>
+      </div>
+
+      <div id="registerNotice" class="notice-box hidden"></div>
     </div>
   </section>
 
@@ -91,7 +117,7 @@
     </header>
 
     <main class="main-container">
-      <!-- 진행률 + 선물 기호 버튼 -->
+      <!-- 진행률 + 선물 박스/기록 리스트 버튼 -->
       <section class="summary-card">
         <div class="summary-head">
           <div>
@@ -100,6 +126,7 @@
           </div>
           <div class="summary-right">
             <button type="button" id="rewardGiftBtn" class="gift-btn" aria-label="10개 단위 선물 안내">🎁</button>
+            <button type="button" id="logsListBtn" class="gift-btn list-btn" aria-label="내 칭찬 기록 보기">📋</button>
             <span id="percentBadge" class="percent-pill">0%</span>
           </div>
         </div>
@@ -114,20 +141,16 @@
       <section class="board-card">
         <div class="section-header">
           <h3>마이멜로디 스티커 판</h3>
-          <div class="meta-times">
-            <span class="updated-at" id="lastRefreshedText">마지막 새로고침: -</span>
-            <span class="updated-at" id="updatedAtText"></span>
-          </div>
         </div>
 
         <div id="stickerRowsContainer" class="sticker-rows-container"></div>
       </section>
 
-      <!-- 내 칭찬 기록 -->
-      <section class="logs-card">
-        <h3>내 칭찬 기록</h3>
-        <ul id="myLogsList" class="logs-list"></ul>
-      </section>
+      <!-- 스티커 판 맨 아래 새로고침/반영 시간 표기 -->
+      <footer class="board-footer-meta">
+        <span class="updated-at" id="lastRefreshedText">마지막 새로고침: -</span>
+        <span class="updated-at" id="updatedAtText"></span>
+      </footer>
     </main>
   </div>
 
@@ -141,8 +164,27 @@
         </div>
         <button type="button" id="closeRewardModalBtn" class="modal-close" aria-label="팝업 닫기">&times;</button>
       </div>
-      <p class="modal-desc">스티커 10개, 20개, 30개에 도달할 때마다 아래 선물을 받을 수 있어요.</p>
-      <div id="modalRewardList" class="modal-reward-list"></div>
+      <div class="modal-body">
+        <p class="modal-desc">스티커 10개, 20개, 30개에 도달할 때마다 아래 선물을 받을 수 있어요.</p>
+        <div id="modalRewardList" class="modal-reward-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 내 칭찬 기록 팝업 -->
+  <div id="logsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="logsModalTitle">
+    <div class="modal-card">
+      <div class="modal-top">
+        <div class="modal-title-wrap">
+          <span class="modal-gift-icon" aria-hidden="true">📋</span>
+          <h3 id="logsModalTitle">내 칭찬 기록</h3>
+        </div>
+        <button type="button" id="closeLogsModalBtn" class="modal-close" aria-label="팝업 닫기">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">선생님이 남겨주신 스티커 적립 및 차감 내역이에요.</p>
+        <ul id="myLogsList" class="logs-list"></ul>
+      </div>
     </div>
   </div>
 
