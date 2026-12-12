@@ -1,6 +1,8 @@
 // ★ 배포한 Google Apps Script 웹 앱 URL을 입력하세요.
 const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxP3PiboebyqRklmB47mRBmz6iDHx_MznplEakZybpEjY-AX6ZedthyU2Bsah4lOr-ATg/exec';
+const STUDENT_SESSION_STORAGE_KEY = 'mymelody_sticker_student_session_v1';
 
+const restoringSection = document.getElementById('restoringSection');
 const authSection = document.getElementById('authSection');
 const boardSection = document.getElementById('boardSection');
 
@@ -44,6 +46,46 @@ let currentState = {
   rewards: {}
 };
 
+// 영구 세션 저장 / 조회 / 삭제
+function savePersistentSession(session) {
+  try {
+    localStorage.setItem(
+      STUDENT_SESSION_STORAGE_KEY,
+      JSON.stringify({
+        username: session.username,
+        password: session.password
+      })
+    );
+  } catch (e) {
+    console.warn('세션 저장 실패:', e);
+  }
+}
+
+function loadPersistentSession() {
+  try {
+    const raw = localStorage.getItem(STUDENT_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.username && parsed.password) {
+      return {
+        username: String(parsed.username),
+        password: String(parsed.password)
+      };
+    }
+  } catch (e) {
+    console.warn('세션 읽기 실패:', e);
+  }
+  return null;
+}
+
+function clearPersistentSession() {
+  try {
+    localStorage.removeItem(STUDENT_SESSION_STORAGE_KEY);
+  } catch (e) {
+    console.warn('세션 삭제 실패:', e);
+  }
+}
+
 function formatNowKorean(date = new Date()) {
   const year = date.getFullYear();
   const month = date.getMonth() + 1;
@@ -69,14 +111,9 @@ function showToast(message, autoHideMs = 2200) {
   }
 }
 
-window.addEventListener('popstate', () => {
-  if (!boardSection.classList.contains('hidden')) {
-    returnToMainScreen(false);
-  }
-});
-
 function enterBoardView(session, data) {
   currentSession = session;
+  savePersistentSession(session);
   lastRefreshedAt = formatNowKorean();
   currentState = {
     stickers: Number(data.student.stickers) || 0,
@@ -85,25 +122,56 @@ function enterBoardView(session, data) {
   };
 
   renderBoard(data.student, currentState.goalCount, currentState.rewards, data.logs || []);
+  restoringSection.classList.add('hidden');
   authSection.classList.add('hidden');
   boardSection.classList.remove('hidden');
-
-  if (window.history.state?.view !== 'board') {
-    window.history.pushState({ view: 'board' }, '', '#board');
-  }
 }
 
-function returnToMainScreen(syncHistory = true) {
+function logoutToAuthScreen() {
   currentSession = null;
   lastRefreshedAt = '';
+  clearPersistentSession();
   rewardModal.classList.add('hidden');
   toast.classList.add('hidden');
+  restoringSection.classList.add('hidden');
   boardSection.classList.add('hidden');
   authSection.classList.remove('hidden');
   hideNotice();
+}
 
-  if (syncHistory && window.location.hash === '#board') {
-    window.history.back();
+// 앱 시작 / 페이지 새로고침 시 저장된 세션 자동 복원
+async function restoreSessionOnBoot() {
+  const saved = loadPersistentSession();
+  if (!saved) {
+    restoringSection.classList.add('hidden');
+    authSection.classList.remove('hidden');
+    return;
+  }
+
+  authSection.classList.add('hidden');
+  restoringSection.classList.remove('hidden');
+
+  try {
+    const data = await postApi({
+      action: 'getStudentMe',
+      username: saved.username,
+      password: saved.password
+    });
+
+    if (data.status === 'success') {
+      enterBoardView(saved, data);
+    } else {
+      // 비밀번호 변경, 승인 취소 또는 삭제된 계정인 경우 저장 세션 정리
+      logoutToAuthScreen();
+      if (data.message) {
+        showNotice(data.message, false);
+      }
+    }
+  } catch (err) {
+    console.error('자동 로그인 복원 오류:', err);
+    restoringSection.classList.add('hidden');
+    authSection.classList.remove('hidden');
+    showNotice('서버와 연결하지 못했습니다. 잠시 후 다시 시도해주세요.', false);
   }
 }
 
@@ -216,8 +284,8 @@ async function refreshMyBoard() {
       renderBoard(data.student, currentState.goalCount, currentState.rewards, data.logs || []);
       showToast(`새로고침 완료 (${doneTime})`, 2400);
     } else {
-      toast.classList.add('hidden');
-      returnToMainScreen(true);
+      logoutToAuthScreen();
+      if (data.message) showNotice(data.message, false);
     }
   } catch (err) {
     console.error(err);
@@ -341,7 +409,7 @@ rewardModal.addEventListener('click', (e) => {
 });
 
 refreshBtn.addEventListener('click', refreshMyBoard);
-logoutBtn.addEventListener('click', () => returnToMainScreen(true));
+logoutBtn.addEventListener('click', logoutToAuthScreen);
 
 function escapeHtml(str) {
   return String(str)
@@ -350,3 +418,6 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
+
+// 페이지 로드 즉시 저장된 학생 세션 복원 실행
+restoreSessionOnBoot();
