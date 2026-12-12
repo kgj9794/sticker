@@ -40,6 +40,7 @@ const toast = document.getElementById('toast');
 
 let currentSession = null;
 let lastRefreshedAt = '';
+let isClosingModalByHistory = false;
 let currentState = {
   stickers: 0,
   goalCount: 30,
@@ -111,6 +112,21 @@ function showToast(message, autoHideMs = 2200) {
   }
 }
 
+function isRewardModalOpen() {
+  return !rewardModal.classList.contains('hidden');
+}
+
+// 브라우저/기기 뒤로가기 처리: 선물 안내 팝업이 열려 있으면 팝업만 닫고 스티커 판 화면으로 복귀
+window.addEventListener('popstate', () => {
+  if (isRewardModalOpen()) {
+    isClosingModalByHistory = true;
+    rewardModal.classList.add('hidden');
+    setTimeout(() => {
+      isClosingModalByHistory = false;
+    }, 0);
+  }
+});
+
 function enterBoardView(session, data) {
   currentSession = session;
   savePersistentSession(session);
@@ -128,10 +144,19 @@ function enterBoardView(session, data) {
 }
 
 function logoutToAuthScreen() {
+  if (isRewardModalOpen()) {
+    rewardModal.classList.add('hidden');
+    if (window.history.state && window.history.state.modal === 'reward') {
+      isClosingModalByHistory = true;
+      window.history.back();
+      setTimeout(() => {
+        isClosingModalByHistory = false;
+      }, 0);
+    }
+  }
   currentSession = null;
   lastRefreshedAt = '';
   clearPersistentSession();
-  rewardModal.classList.add('hidden');
   toast.classList.add('hidden');
   restoringSection.classList.add('hidden');
   boardSection.classList.add('hidden');
@@ -161,7 +186,6 @@ async function restoreSessionOnBoot() {
     if (data.status === 'success') {
       enterBoardView(saved, data);
     } else {
-      // 비밀번호 변경, 승인 취소 또는 삭제된 계정인 경우 저장 세션 정리
       logoutToAuthScreen();
       if (data.message) {
         showNotice(data.message, false);
@@ -395,11 +419,22 @@ function openRewardPopup() {
     modalRewardList.appendChild(row);
   }
 
-  rewardModal.classList.remove('hidden');
+  if (!isRewardModalOpen()) {
+    rewardModal.classList.remove('hidden');
+    window.history.pushState({ modal: 'reward' }, '', '#reward');
+  }
 }
 
 function closeRewardPopup() {
+  if (!isRewardModalOpen()) return;
   rewardModal.classList.add('hidden');
+  if (!isClosingModalByHistory && window.history.state && window.history.state.modal === 'reward') {
+    isClosingModalByHistory = true;
+    window.history.back();
+    setTimeout(() => {
+      isClosingModalByHistory = false;
+    }, 0);
+  }
 }
 
 rewardGiftBtn.addEventListener('click', openRewardPopup);
