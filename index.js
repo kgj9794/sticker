@@ -858,6 +858,9 @@ function renderBoard(student, goalCount, rewards, logs) {
   stickerRowsContainer.innerHTML = '';
 
   const newlyAddedStart = !isFirstRender && count > prevCount ? prevCount + 1 : null;
+  const hasRemovedStickers = !isFirstRender && count < prevCount;
+  const removedStart = hasRemovedStickers ? count + 1 : null;
+  const removedEnd = hasRemovedStickers ? prevCount : null;
 
   for (let r = 0; r < totalRows; r++) {
     const startNum = r * 10 + 1;
@@ -881,6 +884,8 @@ function renderBoard(student, goalCount, rewards, logs) {
       const slot = document.createElement('div');
       const isStamped = num <= count;
       const isMilestoneEnd = num % 10 === 0;
+      const isPopBurstSlot =
+        hasRemovedStickers && removedStart !== null && removedEnd !== null && num >= removedStart && num <= removedEnd;
 
       let popClass = '';
       if (isStamped && isFirstRender) {
@@ -893,11 +898,23 @@ function renderBoard(student, goalCount, rewards, logs) {
         const addedIndex = num - newlyAddedStart;
         const delayMs = Math.min(addedIndex * 65, 650);
         slot.style.setProperty('--stamp-delay', `${delayMs}ms`);
+      } else if (isPopBurstSlot) {
+        popClass = 'pop-burst';
+        const burstIndex = removedEnd - num;
+        const delayMs = Math.min(burstIndex * 55, 600);
+        slot.style.setProperty('--pop-delay', `${delayMs}ms`);
       }
 
       slot.className = `sticker-slot ${isStamped ? 'stamped' : ''} ${isMilestoneEnd ? 'milestone-end' : ''} ${popClass}`;
       if (isStamped) {
         slot.innerHTML = `<img src="mymelody.png" alt="스티커" onerror="this.outerHTML='★'" />`;
+      } else if (isPopBurstSlot) {
+        slot.innerHTML = `
+          <span>${num}</span>
+          <span class="sticker-pop-sprite" aria-hidden="true">
+            <img src="mymelody.png" alt="" onerror="this.outerHTML='★'" />
+          </span>
+        `;
       } else {
         slot.textContent = num;
       }
