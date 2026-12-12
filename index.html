@@ -48,7 +48,10 @@
           <label for="loginPw">비밀번호</label>
           <input type="password" id="loginPw" placeholder="비밀번호 입력" autocomplete="current-password" />
         </div>
-        <button type="submit" class="btn-primary">로그인하기</button>
+        <button type="submit" id="loginSubmitBtn" class="btn-primary">
+          <span class="btn-spinner" aria-hidden="true"></span>
+          <span class="btn-label">로그인하기</span>
+        </button>
       </form>
 
       <!-- 로그인하기 버튼 아래 계정 만들기 이동 버튼 -->
@@ -157,15 +160,17 @@
   <!-- 10개 단위 선물 안내 팝업 -->
   <div id="rewardModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rewardModalTitle">
     <div class="modal-card">
-      <div class="modal-top">
-        <div class="modal-title-wrap">
-          <span class="modal-gift-icon" aria-hidden="true">🎁</span>
-          <h3 id="rewardModalTitle">10개 단위 선물 안내</h3>
+      <header class="modal-header-fixed">
+        <div class="modal-top">
+          <div class="modal-title-wrap">
+            <span class="modal-gift-icon" aria-hidden="true">🎁</span>
+            <h3 id="rewardModalTitle">10개 단위 선물 안내</h3>
+          </div>
+          <button type="button" id="closeRewardModalBtn" class="modal-close" aria-label="팝업 닫기">&times;</button>
         </div>
-        <button type="button" id="closeRewardModalBtn" class="modal-close" aria-label="팝업 닫기">&times;</button>
-      </div>
-      <div class="modal-body">
         <p class="modal-desc">스티커 10개, 20개, 30개에 도달할 때마다 아래 선물을 받을 수 있어요.</p>
+      </header>
+      <div class="modal-body">
         <div id="modalRewardList" class="modal-reward-list"></div>
       </div>
     </div>
@@ -174,15 +179,17 @@
   <!-- 내 칭찬 기록 팝업 -->
   <div id="logsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="logsModalTitle">
     <div class="modal-card">
-      <div class="modal-top">
-        <div class="modal-title-wrap">
-          <span class="modal-gift-icon" aria-hidden="true">📋</span>
-          <h3 id="logsModalTitle">내 칭찬 기록</h3>
+      <header class="modal-header-fixed">
+        <div class="modal-top">
+          <div class="modal-title-wrap">
+            <span class="modal-gift-icon" aria-hidden="true">📋</span>
+            <h3 id="logsModalTitle">내 칭찬 기록</h3>
+          </div>
+          <button type="button" id="closeLogsModalBtn" class="modal-close" aria-label="팝업 닫기">&times;</button>
         </div>
-        <button type="button" id="closeLogsModalBtn" class="modal-close" aria-label="팝업 닫기">&times;</button>
-      </div>
-      <div class="modal-body">
         <p class="modal-desc">선생님이 남겨주신 스티커 적립 및 차감 내역이에요.</p>
+      </header>
+      <div class="modal-body">
         <ul id="myLogsList" class="logs-list"></ul>
       </div>
     </div>
