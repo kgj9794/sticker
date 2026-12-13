@@ -17,6 +17,7 @@ const actionLoadingGif = document.getElementById('actionLoadingGif');
 const actionLoadingText = document.getElementById('actionLoadingText');
 
 const restoringSection = document.getElementById('restoringSection');
+const restoringGif = document.getElementById('restoringGif');
 const authSection = document.getElementById('authSection');
 const registerSection = document.getElementById('registerSection');
 const boardSection = document.getElementById('boardSection');
@@ -120,14 +121,17 @@ function pickRandomLoadingGif() {
   return LOADING_GIFS[idx];
 }
 
+function applyRandomLoadingGifToImage(imgEl) {
+  if (!imgEl) return;
+  imgEl.dataset.retried = '';
+  imgEl.dataset.fallbackIdx = '0';
+  imgEl.src = pickRandomLoadingGif();
+}
+
 function showActionLoadingOverlay() {
   if (!actionLoadingOverlay) return;
   clearTimeout(loadingFadeTimer);
-  const chosenGif = pickRandomLoadingGif();
-  if (actionLoadingGif) {
-    actionLoadingGif.dataset.retried = '';
-    actionLoadingGif.src = chosenGif;
-  }
+  applyRandomLoadingGifToImage(actionLoadingGif);
   startLoadingTextLoop();
   actionLoadingOverlay.classList.remove('hidden', 'is-fading-out');
   void actionLoadingOverlay.offsetWidth;
@@ -209,7 +213,7 @@ function attachImageFallback(imgEl, fallbackText = '★') {
   if (!imgEl || imgEl.dataset.fallbackBound === '1') return;
   imgEl.dataset.fallbackBound = '1';
   imgEl.addEventListener('error', () => {
-    if (imgEl.id === 'actionLoadingGif') {
+    if (imgEl.id === 'actionLoadingGif' || imgEl.id === 'restoringGif') {
       if (!imgEl.dataset.fallbackIdx) {
         imgEl.dataset.fallbackIdx = '0';
       }
@@ -867,6 +871,7 @@ async function restoreSessionOnBoot() {
     return;
   }
 
+  applyRandomLoadingGifToImage(restoringGif);
   authSection.classList.add('hidden');
   registerSection.classList.add('hidden');
   restoringSection.classList.remove('hidden', 'screen-fade-out');
