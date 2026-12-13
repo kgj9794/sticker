@@ -1,6 +1,35 @@
 // ★ 배포한 Google Apps Script 웹 앱 URL을 입력하세요.
 const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxP3PiboebyqRklmB47mRBmz6iDHx_MznplEakZybpEjY-AX6ZedthyU2Bsah4lOr-ATg/exec';
 const STUDENT_SESSION_STORAGE_KEY = 'mymelody_sticker_student_session_v1';
+const TUTORIAL_SEEN_STORAGE_KEY = 'mymelody_sticker_tutorial_seen_v1';
+const STICKER_IMG_SRC = './mymelody.png';
+
+const TUTORIAL_STEPS = [
+  {
+    badge: 'MY PROGRESS',
+    text: 'MY Progress에선 총 스티커가 얼마나 있는지 볼 수 있어요!',
+    targetType: 'card',
+    targetId: 'progressSummaryCard'
+  },
+  {
+    badge: 'STICKER BOARD',
+    text: 'STICKER BOARD에선 내가 받은 상품 및 스티커 현황을 볼 수 있어요!',
+    targetType: 'card',
+    targetId: 'stickerBoardCard'
+  },
+  {
+    badge: '상품 상자 🎁',
+    text: '상자 박스를 클릭하면 어떤 상품이 있는 지 볼 수 있어요!',
+    targetType: 'btn',
+    targetId: 'rewardGiftBtn'
+  },
+  {
+    badge: '스티커 이력 📋',
+    text: '상자 박스 오른쪽 버튼을 클릭하면 스티커 이력을 볼 수 있어요!',
+    targetType: 'btn',
+    targetId: 'logsListBtn'
+  }
+];
 
 const restoringSection = document.getElementById('restoringSection');
 const authSection = document.getElementById('authSection');
@@ -35,6 +64,16 @@ const myLogsList = document.getElementById('myLogsList');
 const refreshBtn = document.getElementById('refreshBtn');
 const logoutBtn = document.getElementById('logoutBtn');
 
+const tutorialDimOverlay = document.getElementById('tutorialDimOverlay');
+const tutorialModal = document.getElementById('tutorialModal');
+const skipTutorialBtn = document.getElementById('skipTutorialBtn');
+const tutorialStepIndicator = document.getElementById('tutorialStepIndicator');
+const tutorialGuideBadge = document.getElementById('tutorialGuideBadge');
+const tutorialGuideText = document.getElementById('tutorialGuideText');
+const tutorialDots = document.getElementById('tutorialDots');
+const prevTutorialBtn = document.getElementById('prevTutorialBtn');
+const nextTutorialBtn = document.getElementById('nextTutorialBtn');
+
 const rewardModal = document.getElementById('rewardModal');
 const rewardGiftBtn = document.getElementById('rewardGiftBtn');
 const closeRewardModalBtn = document.getElementById('closeRewardModalBtn');
@@ -44,18 +83,25 @@ const logsModal = document.getElementById('logsModal');
 const logsListBtn = document.getElementById('logsListBtn');
 const closeLogsModalBtn = document.getElementById('closeLogsModalBtn');
 
+const logoutModal = document.getElementById('logoutModal');
+const closeLogoutModalBtn = document.getElementById('closeLogoutModalBtn');
+const cancelLogoutBtn = document.getElementById('cancelLogoutBtn');
+const confirmLogoutBtn = document.getElementById('confirmLogoutBtn');
+
 const toast = document.getElementById('toast');
 
 let currentSession = null;
 let lastRefreshedAt = '';
 let isHandlingHistory = false;
-let activeModalType = null; // 'reward' | 'logs' | null
+let activeModalType = null; // 'reward' | 'logs' | 'logout' | 'tutorial' | null
+let tutorialStepIndex = 0;
 let modalTouchStartY = 0;
 let progressAnimRaf = null;
 let odometerAnimRaf = null;
 let hasRenderedBoardOnce = false;
 let lastRenderedStickerCount = null;
 let lastRenderedPercent = null;
+let isRefreshingBoard = false;
 let currentState = {
   stickers: 0,
   goalCount: 30,
@@ -63,7 +109,25 @@ let currentState = {
   logs: []
 };
 
-// PWA 서비스 워커 등록
+function attachImageFallback(imgEl, fallbackText = '★') {
+  if (!imgEl || imgEl.dataset.fallbackBound === '1') return;
+  imgEl.dataset.fallbackBound = '1';
+  imgEl.addEventListener('error', () => {
+    if (imgEl.dataset.retried !== '1') {
+      imgEl.dataset.retried = '1';
+      imgEl.src = `${STICKER_IMG_SRC}?v=${Date.now()}`;
+      return;
+    }
+    const span = document.createElement('span');
+    span.textContent = fallbackText;
+    span.style.fontSize = '0.85em';
+    span.style.lineHeight = '1';
+    imgEl.replaceWith(span);
+  });
+}
+
+document.querySelectorAll('img').forEach((img) => attachImageFallback(img, '♡'));
+
 (function registerPwaServiceWorker() {
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
@@ -74,7 +138,6 @@ let currentState = {
   }
 })();
 
-// 전체 항목 복사 / 선택 / 우클릭·길게누르기 메뉴 차단 (크롬, 삼성인터넷, 사파리 대응)
 (function preventCopyAndSelection() {
   document.addEventListener('copy', (e) => {
     if (e.target && e.target.tagName === 'INPUT') return;
@@ -97,7 +160,6 @@ let currentState = {
   });
 })();
 
-// 핀치 줌 / 멀티터치 줌 / 더블탭 줌 차단 (크롬, 삼성인터넷, 사파리 대응)
 (function preventMobileZoom() {
   document.addEventListener(
     'touchstart',
@@ -133,7 +195,6 @@ let currentState = {
   });
 })();
 
-// 팝업 열린 상태에서 뒷화면(메인화면) 및 고정 헤더(.modal-header-fixed) 드래그/터치 스크롤 차단
 function bindModalDragGuard(backdropEl) {
   const bodyEl = backdropEl.querySelector('.modal-body');
 
@@ -177,8 +238,93 @@ function bindModalDragGuard(backdropEl) {
 
 bindModalDragGuard(rewardModal);
 bindModalDragGuard(logsModal);
+bindModalDragGuard(logoutModal);
+bindModalDragGuard(tutorialModal);
 
-// 영구 세션 저장 / 조회 / 삭제
+function hasSeenTutorial() {
+  try {
+    return localStorage.getItem(TUTORIAL_SEEN_STORAGE_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+}
+
+function markTutorialSeen() {
+  try {
+    localStorage.setItem(TUTORIAL_SEEN_STORAGE_KEY, '1');
+  } catch (e) {
+    console.warn('튜토리얼 상태 저장 실패:', e);
+  }
+}
+
+function clearTutorialHighlight() {
+  document.querySelectorAll('.tutorial-spotlight-card').forEach((el) => {
+    el.classList.remove('tutorial-spotlight-card');
+  });
+  document.querySelectorAll('.tutorial-spotlight-btn').forEach((el) => {
+    el.classList.remove('tutorial-spotlight-btn');
+  });
+  document.body.classList.remove('tutorial-active');
+}
+
+function scrollTutorialTargetIntoView(targetEl) {
+  if (!targetEl) return;
+  const headerEl = document.querySelector('.top-bar');
+  const headerH = headerEl ? headerEl.getBoundingClientRect().height : 64;
+  const rect = targetEl.getBoundingClientRect();
+  const targetTop = window.scrollY + rect.top - headerH - 14;
+  window.scrollTo({
+    top: Math.max(0, targetTop),
+    behavior: 'smooth'
+  });
+}
+
+function renderTutorialStep(index) {
+  const safeIdx = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, index));
+  tutorialStepIndex = safeIdx;
+  const step = TUTORIAL_STEPS[safeIdx];
+
+  clearTutorialHighlight();
+  document.body.classList.add('tutorial-active');
+
+  const targetEl = document.getElementById(step.targetId);
+  const summaryCard = document.getElementById('progressSummaryCard');
+
+  if (targetEl) {
+    if (step.targetType === 'btn') {
+      if (summaryCard) {
+        summaryCard.classList.add('tutorial-spotlight-card');
+      }
+      targetEl.classList.add('tutorial-spotlight-btn');
+      scrollTutorialTargetIntoView(summaryCard || targetEl);
+    } else {
+      targetEl.classList.add('tutorial-spotlight-card');
+      scrollTutorialTargetIntoView(targetEl);
+    }
+  }
+
+  tutorialStepIndicator.textContent = `${safeIdx + 1} / ${TUTORIAL_STEPS.length} 안내`;
+  tutorialGuideBadge.textContent = step.badge;
+  tutorialGuideText.textContent = step.text;
+
+  tutorialDots.innerHTML = '';
+  for (let i = 0; i < TUTORIAL_STEPS.length; i++) {
+    const dot = document.createElement('span');
+    dot.className = `tutorial-dot ${i === safeIdx ? 'is-active' : ''}`;
+    tutorialDots.appendChild(dot);
+  }
+
+  prevTutorialBtn.disabled = safeIdx === 0;
+  prevTutorialBtn.style.opacity = safeIdx === 0 ? '0.5' : '1';
+  nextTutorialBtn.textContent = safeIdx === TUTORIAL_STEPS.length - 1 ? '튜토리얼 종료' : '다음';
+}
+
+function openFirstVisitTutorial() {
+  markTutorialSeen();
+  renderTutorialStep(0);
+  openModalWithAnimation('tutorial');
+}
+
 function savePersistentSession(session) {
   try {
     localStorage.setItem(
@@ -239,7 +385,6 @@ function hideToastImmediately() {
   toast.classList.add('hidden');
 }
 
-// 아래에서 위로 올라와 3초 유지된 뒤 아래로 내려가며 사라지는 토스트 알림
 function showToast(message, autoHideMs = 3000) {
   clearTimeout(toast._timer);
   clearTimeout(toast._closeTimer);
@@ -269,6 +414,79 @@ function setLoginButtonLoading(isLoading) {
   }
 }
 
+function setRefreshButtonSpinning(isSpinning) {
+  isRefreshingBoard = isSpinning;
+  refreshBtn.disabled = isSpinning;
+  refreshBtn.classList.toggle('is-refreshing', isSpinning);
+}
+
+function updateStudentGreetingMarquee(text) {
+  const safeText = String(text || '');
+  studentGreeting.dataset.greetingText = safeText;
+  studentGreeting.innerHTML = `
+    <span class="marquee-box" id="greetingMarqueeBox">
+      <span class="marquee-inner" id="greetingMarqueeInner">${escapeHtml(safeText)}</span>
+    </span>
+  `;
+
+  const applyMeasure = () => {
+    const box = document.getElementById('greetingMarqueeBox');
+    const inner = document.getElementById('greetingMarqueeInner');
+    const topBarInner = document.querySelector('.top-bar-inner');
+    const topActions = document.querySelector('.top-actions');
+    if (!box || !inner) return;
+
+    let boxWidth = box.clientWidth;
+    if (topBarInner && topActions) {
+      const innerRect = topBarInner.getBoundingClientRect();
+      const actionsRect = topActions.getBoundingClientRect();
+      const boxRect = box.getBoundingClientRect();
+      if (actionsRect.left > 0 && boxRect.left > 0) {
+        const usable = Math.floor(actionsRect.left - boxRect.left - 6);
+        if (usable > 0) {
+          boxWidth = usable;
+          box.style.width = `${usable}px`;
+        }
+      } else if (innerRect.width > 0) {
+        const estimated = Math.floor(innerRect.width - 140);
+        if (estimated > 0) {
+          boxWidth = estimated;
+          box.style.width = `${estimated}px`;
+        }
+      }
+    }
+
+    const textWidth = Math.ceil(inner.scrollWidth);
+    const overflowPx = textWidth - boxWidth;
+
+    if (boxWidth > 0 && overflowPx > 1) {
+      const shiftPx = overflowPx + 6;
+      const durationSec = Math.max(4.5, Math.min(11, shiftPx / 24));
+      box.style.setProperty('--marquee-shift', `${shiftPx}px`);
+      box.style.setProperty('--marquee-duration', `${durationSec.toFixed(2)}s`);
+      box.classList.add('is-marquee');
+    } else {
+      box.classList.remove('is-marquee');
+      box.style.removeProperty('--marquee-shift');
+      box.style.removeProperty('--marquee-duration');
+    }
+  };
+
+  requestAnimationFrame(() => {
+    applyMeasure();
+    setTimeout(applyMeasure, 360);
+  });
+}
+
+window.addEventListener('resize', () => {
+  if (!boardSection.classList.contains('hidden') && currentSession) {
+    const currentText = studentGreeting.dataset.greetingText;
+    if (currentText) {
+      updateStudentGreetingMarquee(currentText);
+    }
+  }
+});
+
 function setOdometerStaticValue(targetNum) {
   const safeTarget = Math.max(0, Math.floor(Number(targetNum) || 0));
   const digitsStr = String(safeTarget);
@@ -296,7 +514,6 @@ function setOdometerStaticValue(targetNum) {
   }
 }
 
-// 오도미터 숫자 롤 애니메이션 (0 → targetNumber)
 function buildOdometerDigits(targetNum) {
   const safeTarget = Math.max(0, Math.floor(Number(targetNum) || 0));
   const digitsStr = String(safeTarget);
@@ -351,7 +568,6 @@ function setProgressStaticWidth(targetPercent) {
   progressFill.style.width = `${safePercent}%`;
 }
 
-// 게이지 0부터 목표 퍼센트까지 차오르는 애니메이션
 function animateProgressFromZero(targetPercent) {
   const safePercent = Math.max(0, Math.min(100, Number(targetPercent) || 0));
 
@@ -373,6 +589,8 @@ function animateProgressFromZero(targetPercent) {
 function getModalElement(type) {
   if (type === 'reward') return rewardModal;
   if (type === 'logs') return logsModal;
+  if (type === 'logout') return logoutModal;
+  if (type === 'tutorial') return tutorialModal;
   return null;
 }
 
@@ -380,7 +598,6 @@ function isAnyModalOpen() {
   return Boolean(activeModalType);
 }
 
-// 팝업 열기 (아래 → 위로 등장 + 뒷화면 스크롤/드래그 잠금)
 function openModalWithAnimation(type) {
   const target = getModalElement(type);
   if (!target) return;
@@ -397,6 +614,12 @@ function openModalWithAnimation(type) {
   clearTimeout(target._closeTimer);
   target.classList.remove('closing');
   target.classList.remove('hidden');
+
+  if (type === 'tutorial' && tutorialDimOverlay) {
+    clearTimeout(tutorialDimOverlay._closeTimer);
+    tutorialDimOverlay.classList.remove('closing', 'hidden');
+  }
+
   void target.offsetWidth;
   window.history.pushState({ modal: type }, '', `#${type}`);
 }
@@ -404,6 +627,14 @@ function openModalWithAnimation(type) {
 function hideModalElementImmediate(type) {
   const target = getModalElement(type);
   if (!target) return;
+  if (type === 'tutorial') {
+    clearTutorialHighlight();
+    if (tutorialDimOverlay) {
+      clearTimeout(tutorialDimOverlay._closeTimer);
+      tutorialDimOverlay.classList.remove('closing');
+      tutorialDimOverlay.classList.add('hidden');
+    }
+  }
   clearTimeout(target._closeTimer);
   target.classList.remove('closing');
   target.classList.add('hidden');
@@ -415,11 +646,22 @@ function hideModalElementImmediate(type) {
   }
 }
 
-// 팝업 닫기 (위 → 아래로 내려가며 퇴장 + 뒷화면 잠금 해제)
 function closeModalWithAnimation(type = activeModalType, syncHistory = true) {
   if (!type) return;
   const target = getModalElement(type);
   if (!target || target.classList.contains('hidden')) return;
+
+  if (type === 'tutorial') {
+    clearTutorialHighlight();
+    if (tutorialDimOverlay) {
+      clearTimeout(tutorialDimOverlay._closeTimer);
+      tutorialDimOverlay.classList.add('closing');
+      tutorialDimOverlay._closeTimer = setTimeout(() => {
+        tutorialDimOverlay.classList.remove('closing');
+        tutorialDimOverlay.classList.add('hidden');
+      }, 220);
+    }
+  }
 
   if (activeModalType === type) {
     activeModalType = null;
@@ -457,7 +699,6 @@ function showRegisterScreenOnly() {
   regName.focus();
 }
 
-// 브라우저/기기 뒤로가기 처리
 window.addEventListener('popstate', () => {
   if (isAnyModalOpen()) {
     isHandlingHistory = true;
@@ -479,7 +720,6 @@ window.addEventListener('popstate', () => {
   }
 });
 
-// 로그인 → 메인 스티커 판 전환 (아래에서 위로 올라오는 애니메이션)
 function enterBoardView(session, data, options = {}) {
   const { showWelcomeToast = false, animateSlideUp = false, isFreshLogin = false } = options;
 
@@ -499,7 +739,6 @@ function enterBoardView(session, data, options = {}) {
     logs: data.logs || []
   };
 
-  renderBoard(data.student, currentState.goalCount, currentState.rewards, currentState.logs);
   restoringSection.classList.add('hidden');
   authSection.classList.add('hidden');
   authSection.classList.remove('screen-enter-up', 'screen-exit-down');
@@ -507,12 +746,26 @@ function enterBoardView(session, data, options = {}) {
 
   boardSection.classList.remove('hidden');
   boardSection.classList.remove('screen-enter-up', 'screen-exit-down');
+  renderBoard(data.student, currentState.goalCount, currentState.rewards, currentState.logs);
+
+  const shouldShowTutorial = !hasSeenTutorial();
+
   if (animateSlideUp) {
     void boardSection.offsetWidth;
     boardSection.classList.add('screen-enter-up');
     setTimeout(() => {
       boardSection.classList.remove('screen-enter-up');
+      if (data.student && data.student.name) {
+        updateStudentGreetingMarquee(`${data.student.name} 학생`);
+      }
+      if (shouldShowTutorial) {
+        openFirstVisitTutorial();
+      }
     }, 340);
+  } else if (shouldShowTutorial) {
+    setTimeout(() => {
+      openFirstVisitTutorial();
+    }, 120);
   }
 
   if (showWelcomeToast && data.student && data.student.name) {
@@ -520,8 +773,11 @@ function enterBoardView(session, data, options = {}) {
   }
 }
 
-// 로그아웃 → 로그인 화면 전환 (위에서 아래로 내려가는 애니메이션)
-function logoutToAuthScreen() {
+function openLogoutConfirmPopup() {
+  openModalWithAnimation('logout');
+}
+
+function performLogoutToAuthScreen() {
   if (isAnyModalOpen()) {
     hideModalElementImmediate(activeModalType);
   }
@@ -532,6 +788,7 @@ function logoutToAuthScreen() {
   hasRenderedBoardOnce = false;
   lastRenderedStickerCount = null;
   lastRenderedPercent = null;
+  setRefreshButtonSpinning(false);
   clearPersistentSession();
   restoringSection.classList.add('hidden');
   registerSection.classList.add('hidden');
@@ -561,7 +818,6 @@ function logoutToAuthScreen() {
   showToast('로그아웃 하였습니다.', 3000);
 }
 
-// 앱 시작 / 페이지 새로고침 시 저장된 세션 자동 복원
 async function restoreSessionOnBoot() {
   const saved = loadPersistentSession();
   if (!saved) {
@@ -647,7 +903,6 @@ async function postApi(payload) {
   return await res.json();
 }
 
-// 회원가입 신청 (비밀번호와 비밀번호 확인 일치 검사 + 토스트 알림)
 registerForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   hideRegisterNotice();
@@ -710,7 +965,6 @@ registerForm.addEventListener('submit', async (e) => {
   }
 });
 
-// 로그인 (required 대신 토스트 알림으로 안내)
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   hideNotice();
@@ -757,7 +1011,8 @@ loginForm.addEventListener('submit', async (e) => {
 });
 
 async function refreshMyBoard() {
-  if (!currentSession) return;
+  if (!currentSession || isRefreshingBoard) return;
+  setRefreshButtonSpinning(true);
   showToast('새로고침 중', 0);
 
   try {
@@ -792,6 +1047,8 @@ async function refreshMyBoard() {
   } catch (err) {
     console.error(err);
     showToast('새로고침 실패', 3000);
+  } finally {
+    setRefreshButtonSpinning(false);
   }
 }
 
@@ -818,6 +1075,14 @@ function renderLogsList(logs) {
   });
 }
 
+function createStickerImage(altText = '스티커', fallbackText = '★') {
+  const img = document.createElement('img');
+  img.src = STICKER_IMG_SRC;
+  img.alt = altText;
+  attachImageFallback(img, fallbackText);
+  return img;
+}
+
 function renderBoard(student, goalCount, rewards, logs) {
   const count = Math.max(0, Number(student.stickers) || 0);
   const safeGoal = Math.max(1, Number(goalCount) || 30);
@@ -830,7 +1095,7 @@ function renderBoard(student, goalCount, rewards, logs) {
   const percentChanged = lastRenderedPercent !== percent;
 
   userIdBadge.textContent = `#${student.username}`;
-  studentGreeting.textContent = `${student.name} 학생`;
+  updateStudentGreetingMarquee(`${student.name} 학생`);
 
   if (isFirstRender || stickerCountChanged) {
     buildOdometerDigits(count);
@@ -873,7 +1138,7 @@ function renderBoard(student, goalCount, rewards, logs) {
     const headerBar = document.createElement('div');
     headerBar.className = 'row-header-bar';
     headerBar.innerHTML = `
-      <span class="milestone-tag">${endNum}개 선물</span>
+      <span class="milestone-tag">${endNum}개 상품</span>
       <span class="row-reward-preview">${escapeHtml(rewardName)}</span>
     `;
 
@@ -907,16 +1172,20 @@ function renderBoard(student, goalCount, rewards, logs) {
 
       slot.className = `sticker-slot ${isStamped ? 'stamped' : ''} ${isMilestoneEnd ? 'milestone-end' : ''} ${popClass}`;
       if (isStamped) {
-        slot.innerHTML = `<img src="mymelody.png" alt="스티커" onerror="this.outerHTML='★'" />`;
+        slot.appendChild(createStickerImage('스티커', '★'));
       } else if (isPopBurstSlot) {
-        slot.innerHTML = `
-          <span>${num}</span>
-          <span class="sticker-pop-sprite" aria-hidden="true">
-            <img src="mymelody.png" alt="" onerror="this.outerHTML='★'" />
-          </span>
-        `;
+        const numSpan = document.createElement('span');
+        numSpan.textContent = String(num);
+
+        const spriteSpan = document.createElement('span');
+        spriteSpan.className = 'sticker-pop-sprite';
+        spriteSpan.setAttribute('aria-hidden', 'true');
+        spriteSpan.appendChild(createStickerImage('', '★'));
+
+        slot.appendChild(numSpan);
+        slot.appendChild(spriteSpan);
       } else {
-        slot.textContent = num;
+        slot.textContent = String(num);
       }
       tenGrid.appendChild(slot);
     }
@@ -962,6 +1231,20 @@ function openLogsPopup() {
   openModalWithAnimation('logs');
 }
 
+skipTutorialBtn.addEventListener('click', () => closeModalWithAnimation('tutorial', true));
+prevTutorialBtn.addEventListener('click', () => {
+  if (tutorialStepIndex > 0) {
+    renderTutorialStep(tutorialStepIndex - 1);
+  }
+});
+nextTutorialBtn.addEventListener('click', () => {
+  if (tutorialStepIndex < TUTORIAL_STEPS.length - 1) {
+    renderTutorialStep(tutorialStepIndex + 1);
+  } else {
+    closeModalWithAnimation('tutorial', true);
+  }
+});
+
 rewardGiftBtn.addEventListener('click', openRewardPopup);
 closeRewardModalBtn.addEventListener('click', () => closeModalWithAnimation('reward', true));
 rewardModal.addEventListener('click', (e) => {
@@ -974,8 +1257,15 @@ logsModal.addEventListener('click', (e) => {
   if (e.target === logsModal) closeModalWithAnimation('logs', true);
 });
 
+closeLogoutModalBtn.addEventListener('click', () => closeModalWithAnimation('logout', true));
+cancelLogoutBtn.addEventListener('click', () => closeModalWithAnimation('logout', true));
+confirmLogoutBtn.addEventListener('click', performLogoutToAuthScreen);
+logoutModal.addEventListener('click', (e) => {
+  if (e.target === logoutModal) closeModalWithAnimation('logout', true);
+});
+
 refreshBtn.addEventListener('click', refreshMyBoard);
-logoutBtn.addEventListener('click', logoutToAuthScreen);
+logoutBtn.addEventListener('click', openLogoutConfirmPopup);
 
 function escapeHtml(str) {
   return String(str)
@@ -985,5 +1275,4 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-// 페이지 로드 즉시 저장된 학생 세션 복원 실행
 restoreSessionOnBoot();
