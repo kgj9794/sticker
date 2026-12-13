@@ -8,6 +8,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="칭찬 스티커" />
   <title>수아쌤 칭찬 스티커</title>
+  <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="shortcut icon" type="image/png" href="./favicon.png" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./mymelody.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -16,11 +18,19 @@
   <link rel="stylesheet" href="./index.css" />
 </head>
 <body>
+  <!-- 로그인 중 / 새로고침 시 원형 로딩 오버레이 -->
+  <div id="actionLoadingOverlay" class="action-loading-overlay hidden" role="status" aria-live="polite" aria-label="loading…">
+    <div class="action-loading-circle">
+      <img id="actionLoadingGif" src="./loading1.gif" alt="로딩 중" class="action-loading-gif" />
+      <span id="actionLoadingText" class="action-loading-text">loading.</span>
+    </div>
+  </div>
+
   <!-- 영구 세션 자동 복원 중 로딩 화면 -->
   <section id="restoringSection" class="auth-screen hidden" aria-live="polite">
     <div class="auth-card restoring-card">
       <div class="char-ring">
-        <img src="./loading2.gif" alt="마이멜로디" class="char-img" />
+        <img id="restoringGif" src="./loading1.gif" alt="로딩 중" class="char-img" />
       </div>
       <span class="ribbon-badge">AUTO LOGIN</span>
       <h2>내 스티커 판 불러오는 중...</h2>
@@ -178,39 +188,6 @@
         <span class="updated-at" id="updatedAtText"></span>
       </footer>
     </main>
-  </div>
-
-  <!-- 튜토리얼 전용 흐린 배경 오버레이 (z-index: 70, 바깥 클릭 닫힘 없음) -->
-  <div id="tutorialDimOverlay" class="tutorial-dim-overlay hidden" aria-hidden="true"></div>
-
-  <!-- 최초 접속 튜토리얼 안내 창 (z-index: 85, 항상 최상단, 드래그/스크롤 불가) -->
-  <div id="tutorialModal" class="tutorial-sheet-layer hidden" role="dialog" aria-modal="true" aria-labelledby="tutorialModalTitle">
-    <div class="modal-card tutorial-modal-card">
-      <header class="modal-header-fixed tutorial-header-fixed">
-        <div class="modal-top">
-          <div class="modal-title-wrap">
-            <h3 id="tutorialModalTitle">스티커 판 사용법 안내</h3>
-          </div>
-        </div>
-        <div class="tutorial-subbar">
-          <p id="tutorialStepIndicator" class="modal-desc">1 / 4 안내</p>
-        </div>
-      </header>
-      <div class="modal-body tutorial-modal-body">
-        <div id="tutorialGuideBox" class="tutorial-guide-box">
-          <span id="tutorialGuideBadge" class="ribbon-badge small">MY PROGRESS</span>
-          <p id="tutorialGuideText" class="tutorial-guide-text">MY Progress에선 총 스티커가 얼마나 있는지 볼 수 있어요!</p>
-        </div>
-        <div class="tutorial-dots" id="tutorialDots" aria-hidden="true"></div>
-        <div class="tutorial-actions">
-          <button type="button" id="prevTutorialBtn" class="btn-secondary-outline tutorial-btn">이전</button>
-          <button type="button" id="nextTutorialBtn" class="btn-primary tutorial-btn">다음</button>
-        </div>
-        <div class="tutorial-skip-wrap">
-          <button type="button" id="skipTutorialBtn" class="tutorial-skip-link">생략하기</button>
-        </div>
-      </div>
-    </div>
   </div>
 
   <!-- 10개 단위 상품 안내 팝업 -->
