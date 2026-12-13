@@ -76,7 +76,7 @@ h1, h2, h3, button, .ribbon-badge, .percent-pill, .user-tag, .milestone-tag, .ca
 }
 
 button, a, img {
-  touch-action: pan-y;
+  touch-action: manipulation;
   -webkit-user-drag: none;
   -webkit-touch-callout: none;
 }
@@ -629,21 +629,19 @@ body.tutorial-active .board-wrap {
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
-/* 튜토리얼 스포트라이트 레이어: 오버레이(70) < 대상(75~76) < 안내창(85) */
+/* 튜토리얼 스포트라이트 레이어: 오버레이(70) < 안내창(85) < 대상(90) */
 .tutorial-spotlight-card {
   position: relative;
-  z-index: 75;
+  z-index: 90;
   background: var(--white);
   border-color: var(--pink-deep);
   box-shadow: 0 0 0 4px var(--ribbon-blue), 0 12px 28px rgba(0, 0, 0, 0.35);
-  pointer-events: none;
 }
 
 .tutorial-spotlight-btn {
   position: relative;
-  z-index: 76;
+  z-index: 92;
   box-shadow: 0 0 0 4px var(--ribbon-blue), 0 0 0 7px var(--pink-deep), 0 8px 20px rgba(0, 0, 0, 0.35);
-  pointer-events: none;
 }
 
 .summary-head {
@@ -1109,7 +1107,7 @@ body.tutorial-active .board-wrap {
   animation: backdropFadeOut 0.22s ease forwards;
 }
 
-/* 튜토리얼 안내 창 레이어 (z-index: 85 — 항상 최상단, 드래그/스크롤 불가) */
+/* 튜토리얼 안내 창 레이어 (z-index: 85, 터치 허용) */
 .tutorial-sheet-layer {
   position: fixed;
   inset: 0;
@@ -1118,14 +1116,14 @@ body.tutorial-active .board-wrap {
   align-items: flex-end;
   justify-content: center;
   padding: 10px 12px calc(14px + env(safe-area-inset-bottom));
-  touch-action: none;
+  touch-action: manipulation;
   overscroll-behavior: none;
   pointer-events: none;
 }
 
 .tutorial-sheet-layer .tutorial-modal-card {
   pointer-events: auto;
-  touch-action: none;
+  touch-action: manipulation;
   overscroll-behavior: none;
   animation: modalSheetUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
@@ -1141,7 +1139,7 @@ body.tutorial-active .board-wrap {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  touch-action: none;
+  touch-action: manipulation;
   background: var(--white);
   border: 3px solid var(--outline-brown);
   border-radius: 26px;
@@ -1169,7 +1167,7 @@ body.tutorial-active .board-wrap {
   max-width: 420px;
   max-height: none;
   overflow: hidden;
-  touch-action: none;
+  touch-action: manipulation;
   overscroll-behavior: none;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
@@ -1188,7 +1186,7 @@ body.tutorial-active .board-wrap {
 .tutorial-modal-body {
   flex: none;
   overflow: hidden;
-  touch-action: none;
+  touch-action: manipulation;
   overscroll-behavior: none;
   display: flex;
   flex-direction: column;
@@ -1259,7 +1257,8 @@ body.tutorial-active .board-wrap {
   font-weight: 700;
   text-decoration: underline;
   cursor: pointer;
-  padding: 2px 6px;
+  padding: 4px 8px;
+  touch-action: manipulation;
 }
 
 .tutorial-skip-link:active {
@@ -1271,7 +1270,7 @@ body.tutorial-active .board-wrap {
   background: var(--white);
   padding: 18px 18px 12px;
   border-bottom: 2px solid var(--pink-light);
-  touch-action: none;
+  touch-action: manipulation;
   z-index: 2;
 }
 
