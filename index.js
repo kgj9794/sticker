@@ -107,6 +107,22 @@ let currentState = {
   logs: []
 };
 
+function dismissMobileKeyboard() {
+  const activeEl = document.activeElement;
+  if (activeEl && typeof activeEl.blur === 'function') {
+    activeEl.blur();
+  }
+  if (loginId && typeof loginId.blur === 'function') {
+    loginId.blur();
+  }
+  if (loginPw && typeof loginPw.blur === 'function') {
+    loginPw.blur();
+  }
+  if (loginSubmitBtn && typeof loginSubmitBtn.blur === 'function') {
+    loginSubmitBtn.blur();
+  }
+}
+
 function triggerLoginErrorShake() {
   if (!authCard || authSection.classList.contains('hidden')) return;
   clearTimeout(loginErrorShakeTimer);
@@ -1342,8 +1358,36 @@ registerForm.addEventListener('submit', async (e) => {
   }
 });
 
+if (loginSubmitBtn) {
+  loginSubmitBtn.addEventListener('pointerdown', () => {
+    dismissMobileKeyboard();
+  });
+  loginSubmitBtn.addEventListener('touchstart', () => {
+    dismissMobileKeyboard();
+  }, { passive: true });
+}
+
+if (loginId) {
+  loginId.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      dismissMobileKeyboard();
+    }
+  });
+}
+
+if (loginPw) {
+  loginPw.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      dismissMobileKeyboard();
+    }
+  });
+}
+
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  dismissMobileKeyboard();
+  requestAnimationFrame(() => dismissMobileKeyboard());
+  setTimeout(() => dismissMobileKeyboard(), 60);
   hideNotice();
 
   const username = loginId.value.trim().toLowerCase();
@@ -1375,6 +1419,7 @@ loginForm.addEventListener('submit', async (e) => {
 
     if (data.status === 'success') {
       loginForm.reset();
+      dismissMobileKeyboard();
       hideActionLoadingOverlay(() => {
         enterBoardView({ username, password }, data, {
           showWelcomeToast: true,
