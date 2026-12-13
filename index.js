@@ -1,38 +1,23 @@
 // ★ 배포한 Google Apps Script 웹 앱 URL을 입력하세요.
 const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxP3PiboebyqRklmB47mRBmz6iDHx_MznplEakZybpEjY-AX6ZedthyU2Bsah4lOr-ATg/exec';
 const STUDENT_SESSION_STORAGE_KEY = 'mymelody_sticker_student_session_v1';
-const TUTORIAL_SEEN_STORAGE_KEY = 'mymelody_sticker_tutorial_seen_v1';
 const STICKER_IMG_SRC = './mymelody.png';
+const LOADING_GIFS = [
+  './loading1.gif',
+  './loading2.gif',
+  './loading3.gif',
+  './loading4.gif',
+  './loading5.gif'
+];
+const LOADING_TEXT_FRAMES = ['loading.', 'loading..', 'loading…'];
 const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/;
 
-const TUTORIAL_STEPS = [
-  {
-    badge: 'MY PROGRESS',
-    text: 'MY Progress에선 총 스티커가 얼마나 있는지 볼 수 있어요!',
-    targetType: 'card',
-    targetId: 'progressSummaryCard'
-  },
-  {
-    badge: 'STICKER BOARD',
-    text: 'STICKER BOARD에선 내가 받은 상품 및 스티커 현황을 볼 수 있어요!',
-    targetType: 'card',
-    targetId: 'stickerBoardCard'
-  },
-  {
-    badge: '🎁',
-    text: '상자 박스를 클릭하면 어떤 상품이 있는 지 볼 수 있어요!',
-    targetType: 'btn',
-    targetId: 'rewardGiftBtn'
-  },
-  {
-    badge: '📋',
-    text: '상자 박스 오른쪽 버튼을 클릭하면 스티커 이력을 볼 수 있어요!',
-    targetType: 'btn',
-    targetId: 'logsListBtn'
-  }
-];
+const actionLoadingOverlay = document.getElementById('actionLoadingOverlay');
+const actionLoadingGif = document.getElementById('actionLoadingGif');
+const actionLoadingText = document.getElementById('actionLoadingText');
 
 const restoringSection = document.getElementById('restoringSection');
+const restoringGif = document.getElementById('restoringGif');
 const authSection = document.getElementById('authSection');
 const registerSection = document.getElementById('registerSection');
 const boardSection = document.getElementById('boardSection');
@@ -70,17 +55,6 @@ const myLogsList = document.getElementById('myLogsList');
 const refreshBtn = document.getElementById('refreshBtn');
 const logoutBtn = document.getElementById('logoutBtn');
 
-const tutorialDimOverlay = document.getElementById('tutorialDimOverlay');
-const tutorialModal = document.getElementById('tutorialModal');
-const skipTutorialBtn = document.getElementById('skipTutorialBtn');
-const tutorialSkipWrap = skipTutorialBtn ? skipTutorialBtn.closest('.tutorial-skip-wrap') : null;
-const tutorialStepIndicator = document.getElementById('tutorialStepIndicator');
-const tutorialGuideBadge = document.getElementById('tutorialGuideBadge');
-const tutorialGuideText = document.getElementById('tutorialGuideText');
-const tutorialDots = document.getElementById('tutorialDots');
-const prevTutorialBtn = document.getElementById('prevTutorialBtn');
-const nextTutorialBtn = document.getElementById('nextTutorialBtn');
-
 const rewardModal = document.getElementById('rewardModal');
 const rewardGiftBtn = document.getElementById('rewardGiftBtn');
 const closeRewardModalBtn = document.getElementById('closeRewardModalBtn');
@@ -100,8 +74,7 @@ const toast = document.getElementById('toast');
 let currentSession = null;
 let lastRefreshedAt = '';
 let isHandlingHistory = false;
-let activeModalType = null; // 'reward' | 'logs' | 'logout' | 'tutorial' | null
-let tutorialStepIndex = 0;
+let activeModalType = null; // 'reward' | 'logs' | 'logout' | null
 let modalTouchStartY = 0;
 let progressAnimRaf = null;
 let odometerAnimRaf = null;
@@ -112,12 +85,73 @@ let isRefreshingBoard = false;
 let currentCaptchaCode = '';
 let verifiedUsername = '';
 let isCheckingUsername = false;
+let loadingFadeTimer = null;
+let loadingTextTimer = null;
+let loadingTextIndex = 0;
 let currentState = {
   stickers: 0,
   goalCount: 30,
   rewards: {},
   logs: []
 };
+
+function startLoadingTextLoop() {
+  stopLoadingTextLoop();
+  loadingTextIndex = 0;
+  if (actionLoadingText) {
+    actionLoadingText.textContent = LOADING_TEXT_FRAMES[0];
+  }
+  loadingTextTimer = setInterval(() => {
+    loadingTextIndex = (loadingTextIndex + 1) % LOADING_TEXT_FRAMES.length;
+    if (actionLoadingText) {
+      actionLoadingText.textContent = LOADING_TEXT_FRAMES[loadingTextIndex];
+    }
+  }, 360);
+}
+
+function stopLoadingTextLoop() {
+  if (loadingTextTimer) {
+    clearInterval(loadingTextTimer);
+    loadingTextTimer = null;
+  }
+}
+
+function pickRandomLoadingGif() {
+  const idx = Math.floor(Math.random() * LOADING_GIFS.length);
+  return LOADING_GIFS[idx];
+}
+
+function applyRandomLoadingGifToImage(imgEl) {
+  if (!imgEl) return;
+  imgEl.dataset.retried = '';
+  imgEl.dataset.fallbackIdx = '0';
+  imgEl.src = pickRandomLoadingGif();
+}
+
+function showActionLoadingOverlay() {
+  if (!actionLoadingOverlay) return;
+  clearTimeout(loadingFadeTimer);
+  applyRandomLoadingGifToImage(actionLoadingGif);
+  startLoadingTextLoop();
+  actionLoadingOverlay.classList.remove('hidden', 'is-fading-out');
+  void actionLoadingOverlay.offsetWidth;
+}
+
+function hideActionLoadingOverlay(onDone) {
+  if (!actionLoadingOverlay || actionLoadingOverlay.classList.contains('hidden')) {
+    stopLoadingTextLoop();
+    if (typeof onDone === 'function') onDone();
+    return;
+  }
+  clearTimeout(loadingFadeTimer);
+  actionLoadingOverlay.classList.add('is-fading-out');
+  loadingFadeTimer = setTimeout(() => {
+    stopLoadingTextLoop();
+    actionLoadingOverlay.classList.add('hidden');
+    actionLoadingOverlay.classList.remove('is-fading-out');
+    if (typeof onDone === 'function') onDone();
+  }, 280);
+}
 
 function generateCaptchaCode(length = 6) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -179,6 +213,17 @@ function attachImageFallback(imgEl, fallbackText = '★') {
   if (!imgEl || imgEl.dataset.fallbackBound === '1') return;
   imgEl.dataset.fallbackBound = '1';
   imgEl.addEventListener('error', () => {
+    if (imgEl.id === 'actionLoadingGif' || imgEl.id === 'restoringGif') {
+      if (!imgEl.dataset.fallbackIdx) {
+        imgEl.dataset.fallbackIdx = '0';
+      }
+      const nextIdx = Number(imgEl.dataset.fallbackIdx);
+      if (nextIdx < LOADING_GIFS.length) {
+        imgEl.dataset.fallbackIdx = String(nextIdx + 1);
+        imgEl.src = LOADING_GIFS[nextIdx];
+        return;
+      }
+    }
     if (imgEl.dataset.retried !== '1') {
       imgEl.dataset.retried = '1';
       imgEl.src = `${STICKER_IMG_SRC}?v=${Date.now()}`;
@@ -261,7 +306,7 @@ document.querySelectorAll('img').forEach((img) => attachImageFallback(img, '♡'
   });
 })();
 
-function bindModalDragGuard(backdropEl, blockAllDrag = false) {
+function bindModalDragGuard(backdropEl) {
   const bodyEl = backdropEl.querySelector('.modal-body');
 
   backdropEl.addEventListener(
@@ -278,15 +323,6 @@ function bindModalDragGuard(backdropEl, blockAllDrag = false) {
     'touchmove',
     (e) => {
       if (!isAnyModalOpen()) return;
-      if (blockAllDrag) {
-        if (e.touches && e.touches.length === 1) {
-          const currentY = e.touches[0].clientY;
-          if (Math.abs(currentY - modalTouchStartY) > 6) {
-            e.preventDefault();
-          }
-        }
-        return;
-      }
       if (!bodyEl || !bodyEl.contains(e.target)) {
         e.preventDefault();
         return;
@@ -311,114 +347,9 @@ function bindModalDragGuard(backdropEl, blockAllDrag = false) {
   );
 }
 
-bindModalDragGuard(rewardModal, false);
-bindModalDragGuard(logsModal, false);
-bindModalDragGuard(logoutModal, false);
-bindModalDragGuard(tutorialModal, true);
-
-if (tutorialDimOverlay) {
-  tutorialDimOverlay.addEventListener(
-    'touchmove',
-    (e) => {
-      if (activeModalType === 'tutorial') {
-        e.preventDefault();
-      }
-    },
-    { passive: false }
-  );
-}
-
-function hasSeenTutorial() {
-  try {
-    return localStorage.getItem(TUTORIAL_SEEN_STORAGE_KEY) === '1';
-  } catch (e) {
-    return false;
-  }
-}
-
-function markTutorialSeen() {
-  try {
-    localStorage.setItem(TUTORIAL_SEEN_STORAGE_KEY, '1');
-  } catch (e) {
-    console.warn('튜토리얼 상태 저장 실패:', e);
-  }
-}
-
-function clearTutorialHighlight() {
-  document.querySelectorAll('.tutorial-spotlight-card').forEach((el) => {
-    el.classList.remove('tutorial-spotlight-card');
-  });
-  document.querySelectorAll('.tutorial-spotlight-btn').forEach((el) => {
-    el.classList.remove('tutorial-spotlight-btn');
-  });
-  document.body.classList.remove('tutorial-active');
-}
-
-function scrollTutorialTargetIntoView(targetEl) {
-  if (!targetEl) return;
-  const headerEl = document.querySelector('.top-bar');
-  const headerH = headerEl ? headerEl.getBoundingClientRect().height : 64;
-  const rect = targetEl.getBoundingClientRect();
-  const targetTop = window.scrollY + rect.top - headerH - 14;
-  window.scrollTo({
-    top: Math.max(0, targetTop),
-    behavior: 'smooth'
-  });
-}
-
-function renderTutorialStep(index) {
-  const safeIdx = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, index));
-  tutorialStepIndex = safeIdx;
-  const step = TUTORIAL_STEPS[safeIdx];
-  const isLastStep = safeIdx === TUTORIAL_STEPS.length - 1;
-
-  clearTutorialHighlight();
-  document.body.classList.add('tutorial-active');
-
-  const targetEl = document.getElementById(step.targetId);
-  const summaryCard = document.getElementById('progressSummaryCard');
-
-  if (targetEl) {
-    if (step.targetType === 'btn') {
-      if (summaryCard) {
-        summaryCard.classList.add('tutorial-spotlight-card');
-      }
-      targetEl.classList.add('tutorial-spotlight-btn');
-      scrollTutorialTargetIntoView(summaryCard || targetEl);
-    } else {
-      targetEl.classList.add('tutorial-spotlight-card');
-      scrollTutorialTargetIntoView(targetEl);
-    }
-  }
-
-  tutorialStepIndicator.textContent = `${safeIdx + 1} / ${TUTORIAL_STEPS.length} 안내`;
-  tutorialGuideBadge.textContent = step.badge;
-  tutorialGuideText.textContent = step.text;
-
-  tutorialDots.innerHTML = '';
-  for (let i = 0; i < TUTORIAL_STEPS.length; i++) {
-    const dot = document.createElement('span');
-    dot.className = `tutorial-dot ${i === safeIdx ? 'is-active' : ''}`;
-    tutorialDots.appendChild(dot);
-  }
-
-  prevTutorialBtn.disabled = safeIdx === 0;
-  prevTutorialBtn.style.opacity = safeIdx === 0 ? '0.5' : '1';
-  nextTutorialBtn.textContent = isLastStep ? '튜토리얼 종료' : '다음';
-
-  if (skipTutorialBtn) {
-    skipTutorialBtn.classList.toggle('hidden', isLastStep);
-  }
-  if (tutorialSkipWrap) {
-    tutorialSkipWrap.classList.toggle('hidden', isLastStep);
-  }
-}
-
-function openFirstVisitTutorial() {
-  markTutorialSeen();
-  renderTutorialStep(0);
-  openModalWithAnimation('tutorial');
-}
+bindModalDragGuard(rewardModal);
+bindModalDragGuard(logsModal);
+bindModalDragGuard(logoutModal);
 
 function savePersistentSession(session) {
   try {
@@ -685,7 +616,6 @@ function getModalElement(type) {
   if (type === 'reward') return rewardModal;
   if (type === 'logs') return logsModal;
   if (type === 'logout') return logoutModal;
-  if (type === 'tutorial') return tutorialModal;
   return null;
 }
 
@@ -710,11 +640,6 @@ function openModalWithAnimation(type) {
   target.classList.remove('closing');
   target.classList.remove('hidden');
 
-  if (type === 'tutorial' && tutorialDimOverlay) {
-    clearTimeout(tutorialDimOverlay._closeTimer);
-    tutorialDimOverlay.classList.remove('closing', 'hidden');
-  }
-
   void target.offsetWidth;
   window.history.pushState({ modal: type }, '', `#${type}`);
 }
@@ -722,14 +647,6 @@ function openModalWithAnimation(type) {
 function hideModalElementImmediate(type) {
   const target = getModalElement(type);
   if (!target) return;
-  if (type === 'tutorial') {
-    clearTutorialHighlight();
-    if (tutorialDimOverlay) {
-      clearTimeout(tutorialDimOverlay._closeTimer);
-      tutorialDimOverlay.classList.remove('closing');
-      tutorialDimOverlay.classList.add('hidden');
-    }
-  }
   clearTimeout(target._closeTimer);
   target.classList.remove('closing');
   target.classList.add('hidden');
@@ -745,18 +662,6 @@ function closeModalWithAnimation(type = activeModalType, syncHistory = true) {
   if (!type) return;
   const target = getModalElement(type);
   if (!target || target.classList.contains('hidden')) return;
-
-  if (type === 'tutorial') {
-    clearTutorialHighlight();
-    if (tutorialDimOverlay) {
-      clearTimeout(tutorialDimOverlay._closeTimer);
-      tutorialDimOverlay.classList.add('closing');
-      tutorialDimOverlay._closeTimer = setTimeout(() => {
-        tutorialDimOverlay.classList.remove('closing');
-        tutorialDimOverlay.classList.add('hidden');
-      }, 220);
-    }
-  }
 
   if (activeModalType === type) {
     activeModalType = null;
@@ -878,16 +783,9 @@ function enterBoardView(session, data, options = {}) {
   registerSection.classList.add('hidden');
   boardSection.classList.remove('screen-enter-up', 'screen-exit-down', 'screen-fade-in', 'screen-fade-out');
 
-  const shouldShowTutorial = !hasSeenTutorial();
-
   const afterBoardShown = () => {
     if (data.student && data.student.name) {
       updateStudentGreetingMarquee(`${data.student.name} 학생`);
-    }
-    if (shouldShowTutorial) {
-      setTimeout(() => {
-        openFirstVisitTutorial();
-      }, 120);
     }
     if (showWelcomeToast && data.student && data.student.name) {
       showToast(`${data.student.name} 학생 환영합니다!`, 3000);
@@ -973,6 +871,7 @@ async function restoreSessionOnBoot() {
     return;
   }
 
+  applyRandomLoadingGifToImage(restoringGif);
   authSection.classList.add('hidden');
   registerSection.classList.add('hidden');
   restoringSection.classList.remove('hidden', 'screen-fade-out');
@@ -1234,6 +1133,7 @@ loginForm.addEventListener('submit', async (e) => {
   }
 
   setLoginButtonLoading(true);
+  showActionLoadingOverlay();
 
   try {
     const data = await postApi({
@@ -1244,16 +1144,22 @@ loginForm.addEventListener('submit', async (e) => {
 
     if (data.status === 'success') {
       loginForm.reset();
-      enterBoardView({ username, password }, data, {
-        showWelcomeToast: true,
-        animateSlideUp: true,
-        isFreshLogin: true
+      hideActionLoadingOverlay(() => {
+        enterBoardView({ username, password }, data, {
+          showWelcomeToast: true,
+          animateSlideUp: true,
+          isFreshLogin: true
+        });
       });
     } else {
-      showToast(data.message || '로그인에 실패했습니다.', 3000);
+      hideActionLoadingOverlay(() => {
+        showToast(data.message || '로그인에 실패했습니다.', 3000);
+      });
     }
   } catch (err) {
-    showToast('서버 연결에 실패했습니다.', 3000);
+    hideActionLoadingOverlay(() => {
+      showToast('서버 연결에 실패했습니다.', 3000);
+    });
   } finally {
     setLoginButtonLoading(false);
   }
@@ -1262,7 +1168,7 @@ loginForm.addEventListener('submit', async (e) => {
 async function refreshMyBoard() {
   if (!currentSession || isRefreshingBoard) return;
   setRefreshButtonSpinning(true);
-  showToast('새로고침 중', 0);
+  showActionLoadingOverlay();
 
   try {
     const data = await postApi({
@@ -1281,7 +1187,9 @@ async function refreshMyBoard() {
         logs: data.logs || []
       };
       renderBoard(data.student, currentState.goalCount, currentState.rewards, currentState.logs);
-      showToast(`새로고침 완료\n(${doneTime})`, 3000);
+      hideActionLoadingOverlay(() => {
+        showToast(`새로고침 완료\n(${doneTime})`, 3000);
+      });
     } else {
       clearPersistentSession();
       currentSession = null;
@@ -1291,11 +1199,15 @@ async function refreshMyBoard() {
       boardSection.classList.add('hidden');
       authSection.classList.remove('hidden');
       hideToastImmediately();
-      if (data.message) showToast(data.message, 3000);
+      hideActionLoadingOverlay(() => {
+        if (data.message) showToast(data.message, 3000);
+      });
     }
   } catch (err) {
     console.error(err);
-    showToast('새로고침 실패', 3000);
+    hideActionLoadingOverlay(() => {
+      showToast('새로고침 실패', 3000);
+    });
   } finally {
     setRefreshButtonSpinning(false);
   }
@@ -1476,28 +1388,6 @@ function openLogsPopup() {
   renderLogsList(currentState.logs);
   openModalWithAnimation('logs');
 }
-
-skipTutorialBtn.addEventListener('click', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  closeModalWithAnimation('tutorial', true);
-});
-prevTutorialBtn.addEventListener('click', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  if (tutorialStepIndex > 0) {
-    renderTutorialStep(tutorialStepIndex - 1);
-  }
-});
-nextTutorialBtn.addEventListener('click', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  if (tutorialStepIndex < TUTORIAL_STEPS.length - 1) {
-    renderTutorialStep(tutorialStepIndex + 1);
-  } else {
-    closeModalWithAnimation('tutorial', true);
-  }
-});
 
 rewardGiftBtn.addEventListener('click', openRewardPopup);
 closeRewardModalBtn.addEventListener('click', () => closeModalWithAnimation('reward', true));
