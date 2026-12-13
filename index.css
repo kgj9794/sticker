@@ -70,7 +70,7 @@ body.modal-open {
   overscroll-behavior: none;
 }
 
-h1, h2, h3, button, .ribbon-badge, .percent-pill, .user-tag, .milestone-tag {
+h1, h2, h3, button, .ribbon-badge, .percent-pill, .user-tag, .milestone-tag, .captcha-code-box {
   font-family: 'Jua', sans-serif;
   letter-spacing: 0.02em;
 }
@@ -109,7 +109,25 @@ input:focus {
   display: none !important;
 }
 
-/* 화면 전환 애니메이션 (로그인 → 메인 / 로그아웃 → 로그인) */
+/* 화면 전환 애니메이션 (페이드인 / 슬라이드) */
+@keyframes screenFadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes screenFadeOut {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 @keyframes screenSlideUpIn {
   0% {
     opacity: 0;
@@ -130,6 +148,14 @@ input:focus {
     opacity: 0;
     transform: translateY(36px);
   }
+}
+
+.screen-fade-in {
+  animation: screenFadeIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.screen-fade-out {
+  animation: screenFadeOut 0.24s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
 .screen-enter-up {
@@ -234,6 +260,104 @@ input:focus {
   font-weight: 700;
   color: var(--outline-brown);
   margin-bottom: 6px;
+}
+
+.id-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.id-check-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.btn-check-id {
+  flex-shrink: 0;
+  padding: 13px 12px;
+  border-radius: 15px;
+  border: 2px solid var(--outline-brown);
+  background: var(--ribbon-blue);
+  color: var(--outline-brown);
+  font-size: 0.88rem;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--outline-brown);
+}
+
+.btn-check-id.is-verified {
+  background: #D9F7E6;
+}
+
+.btn-check-id:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--outline-brown);
+}
+
+.field-status {
+  margin-top: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.field-status.ok {
+  color: #16794C;
+}
+
+.field-status.err {
+  color: #B42318;
+}
+
+.captcha-box-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.captcha-code-box {
+  flex: 1;
+  height: 44px;
+  border-radius: 14px;
+  border: 2px dashed var(--outline-brown);
+  background-color: var(--pink-bg);
+  background-image: repeating-linear-gradient(
+    -35deg,
+    rgba(255, 166, 193, 0.25) 0px,
+    rgba(255, 166, 193, 0.25) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+  color: var(--outline-brown);
+  font-size: 1.28rem;
+  letter-spacing: 0.26em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: rgba(92, 58, 33, 0.45);
+}
+
+.btn-captcha-refresh {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 14px;
+  border: 2px solid var(--outline-brown);
+  background: var(--pink-light);
+  color: var(--outline-brown);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--outline-brown);
+}
+
+.btn-captcha-refresh:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--outline-brown);
 }
 
 .btn-primary, .btn-ribbon, .btn-secondary-outline {
@@ -908,7 +1032,7 @@ body.tutorial-active .board-wrap {
   -webkit-touch-callout: none;
 }
 
-/* 팝업 모달 (아래→위 등장 / 위→아래 퇴장 + 상단 헤더 고정 + 배경 드래그 차단) */
+/* 팝업 모달 */
 @keyframes backdropFadeIn {
   0% { opacity: 0; }
   100% { opacity: 1; }
@@ -985,7 +1109,7 @@ body.tutorial-active .board-wrap {
   animation: backdropFadeOut 0.22s ease forwards;
 }
 
-/* 튜토리얼 이전/다음 안내 창 레이어 (z-index: 85 — 항상 최상단) */
+/* 튜토리얼 안내 창 레이어 (z-index: 85 — 항상 최상단, 드래그/스크롤 불가) */
 .tutorial-sheet-layer {
   position: fixed;
   inset: 0;
@@ -993,7 +1117,7 @@ body.tutorial-active .board-wrap {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 14px 14px calc(18px + env(safe-area-inset-bottom));
+  padding: 10px 12px calc(14px + env(safe-area-inset-bottom));
   touch-action: none;
   overscroll-behavior: none;
   pointer-events: none;
@@ -1001,6 +1125,8 @@ body.tutorial-active .board-wrap {
 
 .tutorial-sheet-layer .tutorial-modal-card {
   pointer-events: auto;
+  touch-action: none;
+  overscroll-behavior: none;
   animation: modalSheetUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
@@ -1038,10 +1164,18 @@ body.tutorial-active .board-wrap {
   flex: 1;
 }
 
+/* 모바일에서도 한눈에 잘리거나 스크롤/드래그 없이 보이도록 설정 */
 .tutorial-modal-card {
   max-width: 420px;
-  max-height: 50dvh;
+  max-height: none;
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.tutorial-header-fixed {
+  padding: 12px 14px 8px;
 }
 
 .tutorial-subbar {
@@ -1052,26 +1186,29 @@ body.tutorial-active .board-wrap {
 }
 
 .tutorial-modal-body {
+  flex: none;
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-top: 12px;
-  padding-bottom: 14px;
+  gap: 8px;
+  padding: 10px 14px 12px;
 }
 
 .tutorial-guide-box {
   background: var(--pink-bg);
   border: 2px solid var(--pink-main);
-  border-radius: 16px;
-  padding: 13px 12px;
+  border-radius: 14px;
+  padding: 10px 12px;
   text-align: center;
 }
 
 .tutorial-guide-text {
-  margin-top: 6px;
-  font-size: 0.96rem;
+  margin-top: 4px;
+  font-size: 0.9rem;
   font-weight: 700;
-  line-height: 1.48;
+  line-height: 1.4;
   color: var(--outline-brown);
 }
 
@@ -1079,6 +1216,7 @@ body.tutorial-active .board-wrap {
   display: flex;
   justify-content: center;
   gap: 7px;
+  padding: 2px 0;
 }
 
 .tutorial-dot {
@@ -1097,25 +1235,27 @@ body.tutorial-active .board-wrap {
 
 .tutorial-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
 }
 
 .tutorial-actions .tutorial-btn {
   margin-top: 0;
   flex: 1;
+  padding: 10px 12px;
+  font-size: 0.98rem;
 }
 
 .tutorial-skip-wrap {
   display: flex;
   justify-content: center;
-  margin-top: 2px;
+  margin-top: 0;
 }
 
 .tutorial-skip-link {
   background: transparent;
   border: none;
   color: var(--text-muted);
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 700;
   text-decoration: underline;
   cursor: pointer;
