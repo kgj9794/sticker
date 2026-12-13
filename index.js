@@ -3,6 +3,7 @@ const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxP3PiboebyqRkl
 const STUDENT_SESSION_STORAGE_KEY = 'mymelody_sticker_student_session_v1';
 const TUTORIAL_SEEN_STORAGE_KEY = 'mymelody_sticker_tutorial_seen_v1';
 const STICKER_IMG_SRC = './mymelody.png';
+const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/;
 
 const TUTORIAL_STEPS = [
   {
@@ -18,13 +19,13 @@ const TUTORIAL_STEPS = [
     targetId: 'stickerBoardCard'
   },
   {
-    badge: '상품 상자 🎁',
+    badge: '🎁',
     text: '상자 박스를 클릭하면 어떤 상품이 있는 지 볼 수 있어요!',
     targetType: 'btn',
     targetId: 'rewardGiftBtn'
   },
   {
-    badge: '스티커 이력 📋',
+    badge: '📋',
     text: '상자 박스 오른쪽 버튼을 클릭하면 스티커 이력을 볼 수 있어요!',
     targetType: 'btn',
     targetId: 'logsListBtn'
@@ -49,8 +50,13 @@ const loginId = document.getElementById('loginId');
 const loginPw = document.getElementById('loginPw');
 const regName = document.getElementById('regName');
 const regId = document.getElementById('regId');
+const checkIdBtn = document.getElementById('checkIdBtn');
+const idCheckStatus = document.getElementById('idCheckStatus');
 const regPw = document.getElementById('regPw');
 const regPwConfirm = document.getElementById('regPwConfirm');
+const captchaCodeDisplay = document.getElementById('captchaCodeDisplay');
+const refreshCaptchaBtn = document.getElementById('refreshCaptchaBtn');
+const regCaptchaInput = document.getElementById('regCaptchaInput');
 
 const userIdBadge = document.getElementById('userIdBadge');
 const studentGreeting = document.getElementById('studentGreeting');
@@ -102,12 +108,71 @@ let hasRenderedBoardOnce = false;
 let lastRenderedStickerCount = null;
 let lastRenderedPercent = null;
 let isRefreshingBoard = false;
+let currentCaptchaCode = '';
+let verifiedUsername = '';
+let isCheckingUsername = false;
 let currentState = {
   stickers: 0,
   goalCount: 30,
   rewards: {},
   logs: []
 };
+
+function generateCaptchaCode(length = 6) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let result = '';
+  for (let i = 0; i < length; i++) {
+    const idx = Math.floor(Math.random() * chars.length);
+    result += chars[idx];
+  }
+  return result;
+}
+
+function refreshCaptcha(clearInput = true) {
+  currentCaptchaCode = generateCaptchaCode(6);
+  if (captchaCodeDisplay) {
+    captchaCodeDisplay.textContent = currentCaptchaCode;
+  }
+  if (clearInput && regCaptchaInput) {
+    regCaptchaInput.value = '';
+  }
+}
+
+function resetIdCheckState(message = '', type = '') {
+  verifiedUsername = '';
+  if (checkIdBtn) {
+    checkIdBtn.classList.remove('is-verified');
+    checkIdBtn.textContent = '중복확인';
+  }
+  if (idCheckStatus) {
+    if (!message) {
+      idCheckStatus.textContent = '';
+      idCheckStatus.className = 'field-status hidden';
+    } else {
+      idCheckStatus.textContent = message;
+      idCheckStatus.className = `field-status ${type}`;
+    }
+  }
+}
+
+function setIdCheckVerified(username, message = '사용 가능한 아이디입니다.') {
+  verifiedUsername = username;
+  if (checkIdBtn) {
+    checkIdBtn.classList.add('is-verified');
+    checkIdBtn.textContent = '확인완료';
+  }
+  if (idCheckStatus) {
+    idCheckStatus.textContent = message;
+    idCheckStatus.className = 'field-status ok';
+  }
+}
+
+function resetRegisterFormState() {
+  registerForm.reset();
+  hideRegisterNotice();
+  resetIdCheckState();
+  refreshCaptcha(true);
+}
 
 function attachImageFallback(imgEl, fallbackText = '★') {
   if (!imgEl || imgEl.dataset.fallbackBound === '1') return;
@@ -195,23 +260,31 @@ document.querySelectorAll('img').forEach((img) => attachImageFallback(img, '♡'
   });
 })();
 
-function bindModalDragGuard(backdropEl) {
+function bindModalDragGuard(backdropEl, blockAllDrag = false) {
   const bodyEl = backdropEl.querySelector('.modal-body');
 
   backdropEl.addEventListener(
     'touchstart',
     (e) => {
+      if (blockAllDrag && isAnyModalOpen()) {
+        e.preventDefault();
+        return;
+      }
       if (e.touches && e.touches.length === 1) {
         modalTouchStartY = e.touches[0].clientY;
       }
     },
-    { passive: true }
+    { passive: false }
   );
 
   backdropEl.addEventListener(
     'touchmove',
     (e) => {
       if (!isAnyModalOpen()) return;
+      if (blockAllDrag) {
+        e.preventDefault();
+        return;
+      }
       if (!bodyEl || !bodyEl.contains(e.target)) {
         e.preventDefault();
         return;
@@ -236,10 +309,10 @@ function bindModalDragGuard(backdropEl) {
   );
 }
 
-bindModalDragGuard(rewardModal);
-bindModalDragGuard(logsModal);
-bindModalDragGuard(logoutModal);
-bindModalDragGuard(tutorialModal);
+bindModalDragGuard(rewardModal, false);
+bindModalDragGuard(logsModal, false);
+bindModalDragGuard(logoutModal, false);
+bindModalDragGuard(tutorialModal, true);
 
 function hasSeenTutorial() {
   try {
@@ -694,7 +767,7 @@ function showRegisterScreenOnly() {
   authSection.classList.add('hidden');
   registerSection.classList.remove('hidden');
   hideNotice();
-  hideRegisterNotice();
+  resetRegisterFormState();
   window.history.pushState({ authView: 'register' }, '', '#register');
   regName.focus();
 }
@@ -720,8 +793,47 @@ window.addEventListener('popstate', () => {
   }
 });
 
+// 정보가 모두 준비/렌더링된 후 복원 화면에서 다음 화면으로 페이드인 전환
+function transitionAfterDataReady(nextSectionEl, prepareDataFn, onFadeInComplete) {
+  const isRestoringVisible = !restoringSection.classList.contains('hidden');
+  registerSection.classList.add('hidden');
+
+  if (typeof prepareDataFn === 'function') {
+    prepareDataFn();
+  }
+
+  const revealWithFadeIn = () => {
+    nextSectionEl.classList.remove('hidden', 'screen-fade-out', 'screen-slide-up-in');
+    void nextSectionEl.offsetWidth;
+    nextSectionEl.classList.add('screen-fade-in');
+    setTimeout(() => {
+      nextSectionEl.classList.remove('screen-fade-in');
+      if (typeof onFadeInComplete === 'function') {
+        onFadeInComplete();
+      }
+    }, 380);
+  };
+
+  if (isRestoringVisible) {
+    restoringSection.classList.remove('screen-fade-in');
+    restoringSection.classList.add('screen-fade-out');
+    setTimeout(() => {
+      restoringSection.classList.remove('screen-fade-out');
+      restoringSection.classList.add('hidden');
+      revealWithFadeIn();
+    }, 220);
+  } else {
+    revealWithFadeIn();
+  }
+}
+
 function enterBoardView(session, data, options = {}) {
-  const { showWelcomeToast = false, animateSlideUp = false, isFreshLogin = false } = options;
+  const {
+    showWelcomeToast = false,
+    animateSlideUp = false,
+    fadeInFromRestoring = false,
+    isFreshLogin = false
+  } = options;
 
   if (isFreshLogin) {
     hasRenderedBoardOnce = false;
@@ -739,37 +851,50 @@ function enterBoardView(session, data, options = {}) {
     logs: data.logs || []
   };
 
-  restoringSection.classList.add('hidden');
   authSection.classList.add('hidden');
-  authSection.classList.remove('screen-enter-up', 'screen-exit-down');
+  authSection.classList.remove('screen-enter-up', 'screen-exit-down', 'screen-fade-in', 'screen-fade-out');
   registerSection.classList.add('hidden');
-
-  boardSection.classList.remove('hidden');
-  boardSection.classList.remove('screen-enter-up', 'screen-exit-down');
-  renderBoard(data.student, currentState.goalCount, currentState.rewards, currentState.logs);
+  boardSection.classList.remove('screen-enter-up', 'screen-exit-down', 'screen-fade-in', 'screen-fade-out');
 
   const shouldShowTutorial = !hasSeenTutorial();
 
-  if (animateSlideUp) {
-    void boardSection.offsetWidth;
-    boardSection.classList.add('screen-enter-up');
-    setTimeout(() => {
-      boardSection.classList.remove('screen-enter-up');
-      if (data.student && data.student.name) {
-        updateStudentGreetingMarquee(`${data.student.name} 학생`);
-      }
-      if (shouldShowTutorial) {
+  const afterBoardShown = () => {
+    if (data.student && data.student.name) {
+      updateStudentGreetingMarquee(`${data.student.name} 학생`);
+    }
+    if (shouldShowTutorial) {
+      setTimeout(() => {
         openFirstVisitTutorial();
-      }
-    }, 340);
-  } else if (shouldShowTutorial) {
-    setTimeout(() => {
-      openFirstVisitTutorial();
-    }, 120);
-  }
+      }, 120);
+    }
+    if (showWelcomeToast && data.student && data.student.name) {
+      showToast(`${data.student.name} 학생 환영합니다!`, 3000);
+    }
+  };
 
-  if (showWelcomeToast && data.student && data.student.name) {
-    showToast(`${data.student.name} 학생 환영합니다!`, 3000);
+  if (fadeInFromRestoring) {
+    transitionAfterDataReady(
+      boardSection,
+      () => {
+        renderBoard(data.student, currentState.goalCount, currentState.rewards, currentState.logs);
+      },
+      afterBoardShown
+    );
+  } else {
+    restoringSection.classList.add('hidden');
+    boardSection.classList.remove('hidden');
+    renderBoard(data.student, currentState.goalCount, currentState.rewards, currentState.logs);
+
+    if (animateSlideUp) {
+      void boardSection.offsetWidth;
+      boardSection.classList.add('screen-enter-up');
+      setTimeout(() => {
+        boardSection.classList.remove('screen-enter-up');
+        afterBoardShown();
+      }, 340);
+    } else {
+      afterBoardShown();
+    }
   }
 }
 
@@ -828,7 +953,8 @@ async function restoreSessionOnBoot() {
 
   authSection.classList.add('hidden');
   registerSection.classList.add('hidden');
-  restoringSection.classList.remove('hidden');
+  restoringSection.classList.remove('hidden', 'screen-fade-out');
+  restoringSection.classList.add('screen-fade-in');
 
   try {
     const data = await postApi({
@@ -838,24 +964,28 @@ async function restoreSessionOnBoot() {
     });
 
     if (data.status === 'success') {
-      enterBoardView(saved, data, { showWelcomeToast: false, animateSlideUp: false, isFreshLogin: true });
+      enterBoardView(saved, data, {
+        showWelcomeToast: false,
+        animateSlideUp: false,
+        fadeInFromRestoring: true,
+        isFreshLogin: true
+      });
     } else {
       clearPersistentSession();
       currentSession = null;
       lastRefreshedAt = '';
-      restoringSection.classList.add('hidden');
-      registerSection.classList.add('hidden');
       boardSection.classList.add('hidden');
-      authSection.classList.remove('hidden');
-      if (data.message) {
-        showToast(data.message, 3000);
-      }
+      transitionAfterDataReady(authSection, null, () => {
+        if (data.message) {
+          showToast(data.message, 3000);
+        }
+      });
     }
   } catch (err) {
     console.error('자동 로그인 복원 오류:', err);
-    restoringSection.classList.add('hidden');
-    authSection.classList.remove('hidden');
-    showToast('서버와 연결하지 못했습니다.', 3000);
+    transitionAfterDataReady(authSection, null, () => {
+      showToast('서버와 연결하지 못했습니다.', 3000);
+    });
   }
 }
 
@@ -903,6 +1033,73 @@ async function postApi(payload) {
   return await res.json();
 }
 
+regId.addEventListener('input', () => {
+  const normalized = regId.value.trim().toLowerCase();
+  if (!verifiedUsername || normalized !== verifiedUsername) {
+    resetIdCheckState('아이디 중복확인을 진행해주세요.', 'err');
+  }
+});
+
+refreshCaptchaBtn.addEventListener('click', () => {
+  refreshCaptcha(true);
+  regCaptchaInput.focus();
+});
+
+checkIdBtn.addEventListener('click', async () => {
+  if (isCheckingUsername) return;
+  const username = regId.value.trim().toLowerCase();
+  regId.value = username;
+
+  if (!username) {
+    resetIdCheckState('아이디를 먼저 입력하세요.', 'err');
+    showToast('아이디를 입력하세요', 3000);
+    regId.focus();
+    return;
+  }
+
+  if (!USERNAME_REGEX.test(username)) {
+    resetIdCheckState('3~20자 영문 소문자, 숫자, _만 사용할 수 있어요.', 'err');
+    showToast('아이디 형식을 확인해주세요.', 3000);
+    regId.focus();
+    return;
+  }
+
+  isCheckingUsername = true;
+  checkIdBtn.disabled = true;
+  checkIdBtn.textContent = '확인중';
+  resetIdCheckState('아이디 중복 여부를 확인하고 있어요...', '');
+
+  try {
+    const data = await postApi({
+      action: 'checkUsernameDuplicate',
+      username
+    });
+
+    if (data && data.status === 'success') {
+      if (data.available === false || data.exists === true || data.duplicate === true) {
+        resetIdCheckState(data.message || '이미 사용 중인 아이디입니다.', 'err');
+        showToast(data.message || '이미 사용 중인 아이디입니다.', 3000);
+      } else {
+        setIdCheckVerified(username, data.message || '사용 가능한 아이디입니다.');
+        showToast('사용 가능한 아이디입니다.', 2500);
+      }
+    } else {
+      resetIdCheckState(data && data.message ? data.message : '중복확인에 실패했습니다.', 'err');
+      showToast(data && data.message ? data.message : '중복확인에 실패했습니다.', 3000);
+    }
+  } catch (err) {
+    console.error('아이디 중복확인 오류:', err);
+    resetIdCheckState('중복확인 중 서버 오류가 발생했습니다.', 'err');
+    showToast('서버 연결에 실패했습니다.', 3000);
+  } finally {
+    isCheckingUsername = false;
+    checkIdBtn.disabled = false;
+    if (!verifiedUsername) {
+      checkIdBtn.textContent = '중복확인';
+    }
+  }
+});
+
 registerForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   hideRegisterNotice();
@@ -911,6 +1108,7 @@ registerForm.addEventListener('submit', async (e) => {
   const username = regId.value.trim().toLowerCase();
   const password = regPw.value;
   const passwordConfirm = regPwConfirm.value;
+  const captchaInput = regCaptchaInput.value.trim().toUpperCase();
 
   if (!name) {
     showToast('이름을 입력하세요', 3000);
@@ -921,6 +1119,19 @@ registerForm.addEventListener('submit', async (e) => {
   if (!username) {
     showToast('아이디를 입력하세요', 3000);
     regId.focus();
+    return;
+  }
+
+  if (!USERNAME_REGEX.test(username)) {
+    showToast('아이디는 3~20자 영문 소문자, 숫자, _만 가능합니다.', 3000);
+    regId.focus();
+    return;
+  }
+
+  if (verifiedUsername !== username) {
+    resetIdCheckState('아이디 중복확인을 완료해주세요.', 'err');
+    showToast('아이디 중복확인을 먼저 해주세요.', 3000);
+    checkIdBtn.focus();
     return;
   }
 
@@ -942,25 +1153,41 @@ registerForm.addEventListener('submit', async (e) => {
     return;
   }
 
+  if (!captchaInput) {
+    showToast('캡차 문자를 입력하세요', 3000);
+    regCaptchaInput.focus();
+    return;
+  }
+
+  if (captchaInput !== currentCaptchaCode) {
+    showToast('캡차 문자가 일치하지 않습니다. 다시 입력해주세요.', 3000);
+    refreshCaptcha(true);
+    regCaptchaInput.focus();
+    return;
+  }
+
   try {
     const data = await postApi({
       action: 'registerStudent',
       name,
       username,
-      password
+      password,
+      captchaVerified: true
     });
 
     if (data.status === 'success') {
-      registerForm.reset();
+      resetRegisterFormState();
       registerSection.classList.add('hidden');
       authSection.classList.remove('hidden');
       showNotice(data.message, true);
       showToast(data.message, 3000);
     } else {
       const errMsg = data.message || '신청 처리에 실패했습니다.';
+      refreshCaptcha(true);
       showToast(errMsg, 3000);
     }
   } catch (err) {
+    refreshCaptcha(true);
     showToast('서버 연결에 실패했습니다.', 3000);
   }
 });
@@ -1087,7 +1314,6 @@ function renderBoard(student, goalCount, rewards, logs) {
   const count = Math.max(0, Number(student.stickers) || 0);
   const safeGoal = Math.max(1, Number(goalCount) || 30);
   const percent = Math.min(100, Math.round((count / safeGoal) * 100));
-  const remain = Math.max(0, safeGoal - count);
 
   const isFirstRender = !hasRenderedBoardOnce;
   const prevCount = lastRenderedStickerCount === null ? 0 : lastRenderedStickerCount;
@@ -1112,10 +1338,8 @@ function renderBoard(student, goalCount, rewards, logs) {
   lastRefreshedText.textContent = lastRefreshedAt ? `마지막 새로고침: ${lastRefreshedAt}` : '마지막 새로고침: -';
   updatedAtText.textContent = student.updatedAt ? `스티커 반영: ${student.updatedAt}` : '';
 
-  if (remain === 0) {
-    goalHint.textContent = '목표 스티커를 모두 달성했어요!';
-  } else {
-    goalHint.textContent = `목표 달성까지 ${remain}개 남았어요!`;
+  if (goalHint) {
+    goalHint.textContent = '';
   }
 
   const maxStickerNum = Math.max(safeGoal, count);
@@ -1275,4 +1499,5 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+refreshCaptcha(true);
 restoreSessionOnBoot();
