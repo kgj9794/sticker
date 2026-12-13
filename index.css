@@ -70,13 +70,13 @@ body.modal-open {
   overscroll-behavior: none;
 }
 
-h1, h2, h3, button, .ribbon-badge, .percent-pill, .user-tag, .milestone-tag, .captcha-code-box {
+h1, h2, h3, button, .ribbon-badge, .percent-pill, .user-tag, .milestone-tag, .captcha-code-box, .action-loading-text {
   font-family: 'Jua', sans-serif;
   letter-spacing: 0.02em;
 }
 
 button, a, img {
-  touch-action: manipulation;
+  touch-action: pan-y;
   -webkit-user-drag: none;
   -webkit-touch-callout: none;
 }
@@ -164,6 +164,58 @@ input:focus {
 
 .screen-exit-down {
   animation: screenSlideDownOut 0.26s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* 로그인 중 / 새로고침 시 원형 로딩 오버레이 */
+.action-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(34, 18, 10, 0.42);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  touch-action: none;
+  overscroll-behavior: none;
+  opacity: 1;
+  transition: opacity 0.28s ease;
+}
+
+.action-loading-overlay.is-fading-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.action-loading-circle {
+  width: 148px;
+  height: 148px;
+  border-radius: 50%;
+  background: var(--white);
+  border: 3px solid var(--outline-brown);
+  box-shadow: 0 6px 0 var(--outline-brown), 0 12px 24px rgba(0, 0, 0, 0.22);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  text-align: center;
+}
+
+.action-loading-gif {
+  width: 78px;
+  height: 78px;
+  object-fit: contain;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.action-loading-text {
+  font-size: 0.98rem;
+  color: var(--outline-brown);
+  line-height: 1.15;
 }
 
 /* 메인(로그인/계정생성) 화면 */
@@ -456,10 +508,6 @@ input:focus {
   padding-bottom: calc(36px + env(safe-area-inset-bottom));
 }
 
-body.tutorial-active .board-wrap {
-  padding-bottom: calc(290px + env(safe-area-inset-bottom));
-}
-
 .top-bar {
   position: fixed;
   top: 0;
@@ -627,21 +675,6 @@ body.tutorial-active .board-wrap {
   padding: 16px 12px;
   box-shadow: 0 5px 0 var(--pink-main);
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
-}
-
-/* 튜토리얼 스포트라이트 레이어: 오버레이(70) < 안내창(85) < 대상(90) */
-.tutorial-spotlight-card {
-  position: relative;
-  z-index: 90;
-  background: var(--white);
-  border-color: var(--pink-deep);
-  box-shadow: 0 0 0 4px var(--ribbon-blue), 0 12px 28px rgba(0, 0, 0, 0.35);
-}
-
-.tutorial-spotlight-btn {
-  position: relative;
-  z-index: 92;
-  box-shadow: 0 0 0 4px var(--ribbon-blue), 0 0 0 7px var(--pink-deep), 0 8px 20px rgba(0, 0, 0, 0.35);
 }
 
 .summary-head {
@@ -1090,48 +1123,6 @@ body.tutorial-active .board-wrap {
   animation: modalSheetDown 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
-/* 튜토리얼 배경 오버레이 (z-index: 70) */
-.tutorial-dim-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  background: rgba(34, 18, 10, 0.58);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  touch-action: none;
-  overscroll-behavior: none;
-  animation: backdropFadeIn 0.22s ease forwards;
-}
-
-.tutorial-dim-overlay.closing {
-  animation: backdropFadeOut 0.22s ease forwards;
-}
-
-/* 튜토리얼 안내 창 레이어 (z-index: 85, 터치 허용) */
-.tutorial-sheet-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 85;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding: 10px 12px calc(14px + env(safe-area-inset-bottom));
-  touch-action: manipulation;
-  overscroll-behavior: none;
-  pointer-events: none;
-}
-
-.tutorial-sheet-layer .tutorial-modal-card {
-  pointer-events: auto;
-  touch-action: manipulation;
-  overscroll-behavior: none;
-  animation: modalSheetUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.tutorial-sheet-layer.closing .tutorial-modal-card {
-  animation: modalSheetDown 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-}
-
 .modal-card {
   width: 100%;
   max-width: 440px;
@@ -1160,109 +1151,6 @@ body.tutorial-active .board-wrap {
 .confirm-modal-actions .confirm-btn {
   margin-top: 0;
   flex: 1;
-}
-
-/* 모바일에서도 한눈에 잘리거나 스크롤/드래그 없이 보이도록 설정 */
-.tutorial-modal-card {
-  max-width: 420px;
-  max-height: none;
-  overflow: hidden;
-  touch-action: manipulation;
-  overscroll-behavior: none;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-}
-
-.tutorial-header-fixed {
-  padding: 12px 14px 8px;
-}
-
-.tutorial-subbar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-}
-
-.tutorial-modal-body {
-  flex: none;
-  overflow: hidden;
-  touch-action: manipulation;
-  overscroll-behavior: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 14px 12px;
-}
-
-.tutorial-guide-box {
-  background: var(--pink-bg);
-  border: 2px solid var(--pink-main);
-  border-radius: 14px;
-  padding: 10px 12px;
-  text-align: center;
-}
-
-.tutorial-guide-text {
-  margin-top: 4px;
-  font-size: 0.9rem;
-  font-weight: 700;
-  line-height: 1.4;
-  color: var(--outline-brown);
-}
-
-.tutorial-dots {
-  display: flex;
-  justify-content: center;
-  gap: 7px;
-  padding: 2px 0;
-}
-
-.tutorial-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--pink-light);
-  border: 1.5px solid var(--outline-brown);
-}
-
-.tutorial-dot.is-active {
-  width: 20px;
-  border-radius: 999px;
-  background: var(--pink-main);
-}
-
-.tutorial-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.tutorial-actions .tutorial-btn {
-  margin-top: 0;
-  flex: 1;
-  padding: 10px 12px;
-  font-size: 0.98rem;
-}
-
-.tutorial-skip-wrap {
-  display: flex;
-  justify-content: center;
-  margin-top: 0;
-}
-
-.tutorial-skip-link {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
-  padding: 4px 8px;
-  touch-action: manipulation;
-}
-
-.tutorial-skip-link:active {
-  color: var(--outline-brown);
 }
 
 .modal-header-fixed {
