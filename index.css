@@ -332,6 +332,10 @@ input:focus {
   padding-bottom: calc(36px + env(safe-area-inset-bottom));
 }
 
+body.tutorial-active .board-wrap {
+  padding-bottom: calc(290px + env(safe-area-inset-bottom));
+}
+
 .top-bar {
   position: fixed;
   top: 0;
@@ -357,13 +361,21 @@ input:focus {
 .user-profile {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+}
+
+.user-profile-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .mini-char {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   object-fit: contain;
   flex-shrink: 0;
 }
@@ -372,18 +384,57 @@ input:focus {
   display: block;
   font-size: 0.74rem;
   color: var(--pink-deep);
-}
-
-.user-profile h1 {
-  font-size: 1.15rem;
-  color: var(--outline-brown);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.user-profile h1 {
+  display: block;
+  width: 100%;
+  font-size: 1.15rem;
+  color: var(--outline-brown);
+  white-space: nowrap;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+.marquee-box {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-align: left;
+}
+
+.marquee-inner {
+  display: inline-block;
+  white-space: nowrap;
+  text-align: left;
+  transform: translateX(0);
+}
+
+.marquee-box.is-marquee .marquee-inner {
+  animation: marqueePingPong var(--marquee-duration, 6s) ease-in-out infinite alternate;
+}
+
+@keyframes marqueePingPong {
+  0% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(0);
+  }
+  82% {
+    transform: translateX(calc(-1 * var(--marquee-shift, 0px)));
+  }
+  100% {
+    transform: translateX(calc(-1 * var(--marquee-shift, 0px)));
+  }
+}
+
 .top-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
@@ -396,10 +447,42 @@ input:focus {
   padding: 7px 10px;
   font-size: 0.85rem;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-icon.icon-only {
+  width: 34px;
+  height: 34px;
+  padding: 0;
 }
 
 .btn-icon.soft {
   background: var(--pink-light);
+}
+
+@keyframes refreshIconSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.refresh-svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+}
+
+#refreshBtn.is-refreshing .refresh-svg {
+  animation: refreshIconSpin 0.72s linear infinite;
+}
+
+#refreshBtn.is-refreshing {
+  opacity: 0.85;
 }
 
 .main-container {
@@ -419,6 +502,24 @@ input:focus {
   border-radius: 22px;
   padding: 16px 12px;
   box-shadow: 0 5px 0 var(--pink-main);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+/* 튜토리얼 스포트라이트 레이어: 오버레이(70) < 대상(75~76) < 안내창(85) */
+.tutorial-spotlight-card {
+  position: relative;
+  z-index: 75;
+  background: var(--white);
+  border-color: var(--pink-deep);
+  box-shadow: 0 0 0 4px var(--ribbon-blue), 0 12px 28px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.tutorial-spotlight-btn {
+  position: relative;
+  z-index: 76;
+  box-shadow: 0 0 0 4px var(--ribbon-blue), 0 0 0 7px var(--pink-deep), 0 8px 20px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
 }
 
 .summary-head {
@@ -867,6 +968,46 @@ input:focus {
   animation: modalSheetDown 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
+/* 튜토리얼 배경 오버레이 (z-index: 70) */
+.tutorial-dim-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(34, 18, 10, 0.58);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  touch-action: none;
+  overscroll-behavior: none;
+  animation: backdropFadeIn 0.22s ease forwards;
+}
+
+.tutorial-dim-overlay.closing {
+  animation: backdropFadeOut 0.22s ease forwards;
+}
+
+/* 튜토리얼 이전/다음 안내 창 레이어 (z-index: 85 — 항상 최상단) */
+.tutorial-sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 14px 14px calc(18px + env(safe-area-inset-bottom));
+  touch-action: none;
+  overscroll-behavior: none;
+  pointer-events: none;
+}
+
+.tutorial-sheet-layer .tutorial-modal-card {
+  pointer-events: auto;
+  animation: modalSheetUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.tutorial-sheet-layer.closing .tutorial-modal-card {
+  animation: modalSheetDown 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
 .modal-card {
   width: 100%;
   max-width: 440px;
@@ -879,6 +1020,110 @@ input:focus {
   border: 3px solid var(--outline-brown);
   border-radius: 26px;
   box-shadow: 0 8px 0 var(--outline-brown);
+}
+
+.confirm-modal-card {
+  max-width: 360px;
+}
+
+.confirm-modal-actions {
+  display: flex;
+  gap: 10px;
+  padding-top: 14px;
+  padding-bottom: 18px;
+}
+
+.confirm-modal-actions .confirm-btn {
+  margin-top: 0;
+  flex: 1;
+}
+
+.tutorial-modal-card {
+  max-width: 420px;
+  max-height: 50dvh;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.tutorial-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.tutorial-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  padding-bottom: 14px;
+}
+
+.tutorial-guide-box {
+  background: var(--pink-bg);
+  border: 2px solid var(--pink-main);
+  border-radius: 16px;
+  padding: 13px 12px;
+  text-align: center;
+}
+
+.tutorial-guide-text {
+  margin-top: 6px;
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.48;
+  color: var(--outline-brown);
+}
+
+.tutorial-dots {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+}
+
+.tutorial-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pink-light);
+  border: 1.5px solid var(--outline-brown);
+}
+
+.tutorial-dot.is-active {
+  width: 20px;
+  border-radius: 999px;
+  background: var(--pink-main);
+}
+
+.tutorial-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.tutorial-actions .tutorial-btn {
+  margin-top: 0;
+  flex: 1;
+}
+
+.tutorial-skip-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.tutorial-skip-link {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.tutorial-skip-link:active {
+  color: var(--outline-brown);
 }
 
 .modal-header-fixed {
