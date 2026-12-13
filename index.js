@@ -73,6 +73,7 @@ const logoutBtn = document.getElementById('logoutBtn');
 const tutorialDimOverlay = document.getElementById('tutorialDimOverlay');
 const tutorialModal = document.getElementById('tutorialModal');
 const skipTutorialBtn = document.getElementById('skipTutorialBtn');
+const tutorialSkipWrap = skipTutorialBtn ? skipTutorialBtn.closest('.tutorial-skip-wrap') : null;
 const tutorialStepIndicator = document.getElementById('tutorialStepIndicator');
 const tutorialGuideBadge = document.getElementById('tutorialGuideBadge');
 const tutorialGuideText = document.getElementById('tutorialGuideText');
@@ -266,15 +267,11 @@ function bindModalDragGuard(backdropEl, blockAllDrag = false) {
   backdropEl.addEventListener(
     'touchstart',
     (e) => {
-      if (blockAllDrag && isAnyModalOpen()) {
-        e.preventDefault();
-        return;
-      }
       if (e.touches && e.touches.length === 1) {
         modalTouchStartY = e.touches[0].clientY;
       }
     },
-    { passive: false }
+    { passive: true }
   );
 
   backdropEl.addEventListener(
@@ -282,7 +279,12 @@ function bindModalDragGuard(backdropEl, blockAllDrag = false) {
     (e) => {
       if (!isAnyModalOpen()) return;
       if (blockAllDrag) {
-        e.preventDefault();
+        if (e.touches && e.touches.length === 1) {
+          const currentY = e.touches[0].clientY;
+          if (Math.abs(currentY - modalTouchStartY) > 6) {
+            e.preventDefault();
+          }
+        }
         return;
       }
       if (!bodyEl || !bodyEl.contains(e.target)) {
@@ -313,6 +315,18 @@ bindModalDragGuard(rewardModal, false);
 bindModalDragGuard(logsModal, false);
 bindModalDragGuard(logoutModal, false);
 bindModalDragGuard(tutorialModal, true);
+
+if (tutorialDimOverlay) {
+  tutorialDimOverlay.addEventListener(
+    'touchmove',
+    (e) => {
+      if (activeModalType === 'tutorial') {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+}
 
 function hasSeenTutorial() {
   try {
@@ -356,6 +370,7 @@ function renderTutorialStep(index) {
   const safeIdx = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, index));
   tutorialStepIndex = safeIdx;
   const step = TUTORIAL_STEPS[safeIdx];
+  const isLastStep = safeIdx === TUTORIAL_STEPS.length - 1;
 
   clearTutorialHighlight();
   document.body.classList.add('tutorial-active');
@@ -389,7 +404,14 @@ function renderTutorialStep(index) {
 
   prevTutorialBtn.disabled = safeIdx === 0;
   prevTutorialBtn.style.opacity = safeIdx === 0 ? '0.5' : '1';
-  nextTutorialBtn.textContent = safeIdx === TUTORIAL_STEPS.length - 1 ? '튜토리얼 종료' : '다음';
+  nextTutorialBtn.textContent = isLastStep ? '튜토리얼 종료' : '다음';
+
+  if (skipTutorialBtn) {
+    skipTutorialBtn.classList.toggle('hidden', isLastStep);
+  }
+  if (tutorialSkipWrap) {
+    tutorialSkipWrap.classList.toggle('hidden', isLastStep);
+  }
 }
 
 function openFirstVisitTutorial() {
@@ -1455,13 +1477,21 @@ function openLogsPopup() {
   openModalWithAnimation('logs');
 }
 
-skipTutorialBtn.addEventListener('click', () => closeModalWithAnimation('tutorial', true));
-prevTutorialBtn.addEventListener('click', () => {
+skipTutorialBtn.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  closeModalWithAnimation('tutorial', true);
+});
+prevTutorialBtn.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
   if (tutorialStepIndex > 0) {
     renderTutorialStep(tutorialStepIndex - 1);
   }
 });
-nextTutorialBtn.addEventListener('click', () => {
+nextTutorialBtn.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
   if (tutorialStepIndex < TUTORIAL_STEPS.length - 1) {
     renderTutorialStep(tutorialStepIndex + 1);
   } else {
