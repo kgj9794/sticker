@@ -97,6 +97,7 @@ let loadingTextIndex = 0;
 let boardEnterTimer = null;
 let loginErrorShakeTimer = null;
 let logoutTapTimestamps = [];
+let lastLogoutTriggerAt = 0;
 let currentState = {
   student: { name: '', username: '', stickers: 0, updatedAt: '' },
   stickers: 0,
@@ -341,22 +342,12 @@ document.querySelectorAll('img').forEach((img) => attachImageFallback(img, '♡'
     { passive: false }
   );
 
-  let lastTouchEnd = 0;
   document.addEventListener(
-    'touchend',
+    'dblclick',
     (e) => {
-      const now = Date.now();
-      if (now - lastTouchEnd <= 300) {
-        e.preventDefault();
-      }
-      lastTouchEnd = now;
-    },
-    { passive: false }
+      e.preventDefault();
+    }
   );
-
-  document.addEventListener('dblclick', (e) => {
-    e.preventDefault();
-  });
 
   ['gesturestart', 'gesturechange', 'gestureend'].forEach((evtName) => {
     document.addEventListener(evtName, (e) => {
@@ -978,6 +969,7 @@ function enterBoardView(session, data, options = {}) {
   }
 
   logoutTapTimestamps = [];
+  lastLogoutTriggerAt = 0;
   currentSession = session;
   savePersistentSession(session);
   lastRefreshedAt = formatNowKorean();
@@ -1056,6 +1048,13 @@ function handleMiniCharLogoutTrigger() {
   }
 }
 
+function onMiniCharPressed() {
+  const now = Date.now();
+  if (now - lastLogoutTriggerAt < 70) return;
+  lastLogoutTriggerAt = now;
+  handleMiniCharLogoutTrigger();
+}
+
 function performLogoutToAuthScreen() {
   if (isAnyModalOpen()) {
     hideModalElementImmediate(activeModalType);
@@ -1066,6 +1065,7 @@ function performLogoutToAuthScreen() {
   boardSection.classList.remove('is-entering-board');
 
   logoutTapTimestamps = [];
+  lastLogoutTriggerAt = 0;
   currentSession = null;
   lastRefreshedAt = '';
   hasRenderedBoardOnce = false;
@@ -1729,7 +1729,8 @@ function openLogsPopup() {
 }
 
 if (miniCharEl) {
-  miniCharEl.addEventListener('click', handleMiniCharLogoutTrigger);
+  miniCharEl.addEventListener('pointerdown', onMiniCharPressed);
+  miniCharEl.addEventListener('click', onMiniCharPressed);
 }
 
 rewardGiftBtn.addEventListener('click', () => openRewardPopup(true));
