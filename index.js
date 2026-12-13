@@ -9,8 +9,10 @@ const LOADING_GIFS = [
   './loading4.gif',
   './loading5.gif'
 ];
-const LOADING_TEXT_FRAMES = ['loading.', 'loading..', 'loading…'];
+const LOADING_TEXT_FRAMES = ['loading.', 'loading..', 'loading...'];
 const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/;
+const LOGOUT_TAP_WINDOW_MS = 5000;
+const LOGOUT_TAP_REQUIRED_COUNT = 10;
 
 const actionLoadingOverlay = document.getElementById('actionLoadingOverlay');
 const actionLoadingGif = document.getElementById('actionLoadingGif');
@@ -19,6 +21,7 @@ const actionLoadingText = document.getElementById('actionLoadingText');
 const restoringSection = document.getElementById('restoringSection');
 const restoringGif = document.getElementById('restoringGif');
 const authSection = document.getElementById('authSection');
+const authCard = authSection ? authSection.querySelector('.auth-card') : null;
 const registerSection = document.getElementById('registerSection');
 const boardSection = document.getElementById('boardSection');
 
@@ -43,17 +46,18 @@ const captchaCodeDisplay = document.getElementById('captchaCodeDisplay');
 const refreshCaptchaBtn = document.getElementById('refreshCaptchaBtn');
 const regCaptchaInput = document.getElementById('regCaptchaInput');
 
+const miniCharEl = document.querySelector('.board-wrap .mini-char');
 const userIdBadge = document.getElementById('userIdBadge');
 const studentGreeting = document.getElementById('studentGreeting');
 const stickerOdometer = document.getElementById('stickerOdometer');
 const progressFill = document.getElementById('progressFill');
+const progressBarPercent = document.getElementById('progressBarPercent');
 const goalHint = document.getElementById('goalHint');
 const lastRefreshedText = document.getElementById('lastRefreshedText');
 const updatedAtText = document.getElementById('updatedAtText');
 const stickerRowsContainer = document.getElementById('stickerRowsContainer');
 const myLogsList = document.getElementById('myLogsList');
 const refreshBtn = document.getElementById('refreshBtn');
-const logoutBtn = document.getElementById('logoutBtn');
 
 const rewardModal = document.getElementById('rewardModal');
 const rewardGiftBtn = document.getElementById('rewardGiftBtn');
@@ -65,7 +69,6 @@ const logsListBtn = document.getElementById('logsListBtn');
 const closeLogsModalBtn = document.getElementById('closeLogsModalBtn');
 
 const logoutModal = document.getElementById('logoutModal');
-const closeLogoutModalBtn = document.getElementById('closeLogoutModalBtn');
 const cancelLogoutBtn = document.getElementById('cancelLogoutBtn');
 const confirmLogoutBtn = document.getElementById('confirmLogoutBtn');
 
@@ -74,6 +77,8 @@ const toast = document.getElementById('toast');
 let currentSession = null;
 let lastRefreshedAt = '';
 let isHandlingHistory = false;
+let isTransitioningRegister = false;
+let lastRegisterOriginOffset = { x: 0, y: 120 };
 let activeModalType = null; // 'reward' | 'logs' | 'logout' | null
 let modalTouchStartY = 0;
 let progressAnimRaf = null;
@@ -82,18 +87,45 @@ let hasRenderedBoardOnce = false;
 let lastRenderedStickerCount = null;
 let lastRenderedPercent = null;
 let isRefreshingBoard = false;
+let isUsingReward = false;
 let currentCaptchaCode = '';
 let verifiedUsername = '';
 let isCheckingUsername = false;
 let loadingFadeTimer = null;
 let loadingTextTimer = null;
 let loadingTextIndex = 0;
+let boardEnterTimer = null;
+let loginErrorShakeTimer = null;
+let logoutTapTimestamps = [];
 let currentState = {
+  student: { name: '', username: '', stickers: 0, updatedAt: '' },
   stickers: 0,
   goalCount: 30,
   rewards: {},
+  rewardClaims: {},
   logs: []
 };
+
+function triggerLoginErrorShake() {
+  if (!authCard || authSection.classList.contains('hidden')) return;
+  clearTimeout(loginErrorShakeTimer);
+  authCard.classList.remove('login-error-shake');
+  void authCard.offsetWidth;
+  authCard.classList.add('login-error-shake');
+  loginErrorShakeTimer = setTimeout(() => {
+    authCard.classList.remove('login-error-shake');
+  }, 540);
+}
+
+function triggerBoardStaggerEntrance() {
+  clearTimeout(boardEnterTimer);
+  boardSection.classList.remove('is-entering-board');
+  void boardSection.offsetWidth;
+  boardSection.classList.add('is-entering-board');
+  boardEnterTimer = setTimeout(() => {
+    boardSection.classList.remove('is-entering-board');
+  }, 720);
+}
 
 function startLoadingTextLoop() {
   stopLoadingTextLoop();
@@ -123,9 +155,13 @@ function pickRandomLoadingGif() {
 
 function applyRandomLoadingGifToImage(imgEl) {
   if (!imgEl) return;
+  const chosenGif = pickRandomLoadingGif();
+  const loopSrc = `${chosenGif}?loop=${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   imgEl.dataset.retried = '';
   imgEl.dataset.fallbackIdx = '0';
-  imgEl.src = pickRandomLoadingGif();
+  imgEl.src = '';
+  void imgEl.offsetWidth;
+  imgEl.src = loopSrc;
 }
 
 function showActionLoadingOverlay() {
@@ -151,6 +187,29 @@ function hideActionLoadingOverlay(onDone) {
     actionLoadingOverlay.classList.remove('is-fading-out');
     if (typeof onDone === 'function') onDone();
   }, 280);
+}
+
+if (actionLoadingOverlay) {
+  actionLoadingOverlay.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  actionLoadingOverlay.addEventListener(
+    'touchstart',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    { passive: false }
+  );
+  actionLoadingOverlay.addEventListener(
+    'touchend',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    { passive: false }
+  );
 }
 
 function generateCaptchaCode(length = 6) {
@@ -220,7 +279,7 @@ function attachImageFallback(imgEl, fallbackText = '★') {
       const nextIdx = Number(imgEl.dataset.fallbackIdx);
       if (nextIdx < LOADING_GIFS.length) {
         imgEl.dataset.fallbackIdx = String(nextIdx + 1);
-        imgEl.src = LOADING_GIFS[nextIdx];
+        imgEl.src = `${LOADING_GIFS[nextIdx]}?loop=${Date.now()}`;
         return;
       }
     }
@@ -583,6 +642,22 @@ function buildOdometerDigits(targetNum) {
   });
 }
 
+function updateProgressBarPercentLabel(targetPercent) {
+  if (!progressBarPercent) return;
+  const safePercent = Math.max(0, Math.min(100, Math.round(Number(targetPercent) || 0)));
+  progressBarPercent.textContent = `${safePercent}%`;
+}
+
+function ensureWaveElementInsideFill() {
+  if (!progressFill) return;
+  if (!progressFill.querySelector('.progress-wave')) {
+    const wave = document.createElement('span');
+    wave.className = 'progress-wave';
+    wave.setAttribute('aria-hidden', 'true');
+    progressFill.appendChild(wave);
+  }
+}
+
 function setProgressStaticWidth(targetPercent) {
   const safePercent = Math.max(0, Math.min(100, Number(targetPercent) || 0));
 
@@ -590,8 +665,10 @@ function setProgressStaticWidth(targetPercent) {
     cancelAnimationFrame(progressAnimRaf);
   }
 
+  ensureWaveElementInsideFill();
   progressFill.style.transition = 'none';
   progressFill.style.width = `${safePercent}%`;
+  updateProgressBarPercentLabel(safePercent);
 }
 
 function animateProgressFromZero(targetPercent) {
@@ -601,15 +678,77 @@ function animateProgressFromZero(targetPercent) {
     cancelAnimationFrame(progressAnimRaf);
   }
 
+  ensureWaveElementInsideFill();
   progressFill.style.transition = 'none';
   progressFill.style.width = '0%';
+  updateProgressBarPercentLabel(0);
 
   progressAnimRaf = requestAnimationFrame(() => {
     progressAnimRaf = requestAnimationFrame(() => {
       progressFill.style.transition = 'width 0.75s cubic-bezier(0.22, 1, 0.36, 1)';
       progressFill.style.width = `${safePercent}%`;
+      updateProgressBarPercentLabel(safePercent);
     });
   });
+}
+
+function getClaimInfoForMilestone(milestone, count, rewards, rewardClaims, logs) {
+  const safeRewards = rewards || {};
+  const claims = rewardClaims || {};
+  const fromDb = claims[String(milestone)];
+  const title = (fromDb && fromDb.rewardTitle) || safeRewards[String(milestone)] || `${milestone}개 달성 상품`;
+
+  if (fromDb && fromDb.achieved) {
+    return {
+      milestone,
+      rewardTitle: title,
+      achieved: true,
+      status: fromDb.status === 'used' ? 'used' : 'owned',
+      claimedAt: fromDb.claimedAt || '',
+      usedAt: fromDb.usedAt || ''
+    };
+  }
+
+  let peakStickers = count;
+  if (Array.isArray(logs) && logs.length > 0) {
+    let running = count;
+    for (let i = 0; i < logs.length; i++) {
+      const delta = Number(logs[i] && logs[i].delta) || 0;
+      if (running > peakStickers) peakStickers = running;
+      running -= delta;
+      if (running > peakStickers) peakStickers = running;
+    }
+  }
+
+  const achieved = count >= milestone || peakStickers >= milestone;
+  return {
+    milestone,
+    rewardTitle: title,
+    achieved,
+    status: achieved ? 'owned' : 'locked',
+    claimedAt: '',
+    usedAt: ''
+  };
+}
+
+function buildNextRewardHintText(count, safeGoal, rewards, rewardClaims, logs = []) {
+  const maxMilestone = Math.max(
+    10,
+    Math.ceil(Math.max(safeGoal, count) / 10) * 10
+  );
+
+  for (let m = 10; m <= maxMilestone; m += 10) {
+    const info = getClaimInfoForMilestone(m, count, rewards, rewardClaims, logs);
+    if (!info.achieved && count < m) {
+      const remaining = m - count;
+      return `${info.rewardTitle} 상품까지 스티커 ${remaining}개가 남았어요!`;
+    }
+  }
+
+  const nextMilestone = (Math.floor(Math.max(safeGoal, count) / 10) + 1) * 10;
+  const info = getClaimInfoForMilestone(nextMilestone, count, rewards, rewardClaims, logs);
+  const remaining = Math.max(1, nextMilestone - count);
+  return `${info.rewardTitle} 상품까지 스티커 ${remaining}개가 남았어요!`;
 }
 
 function getModalElement(type) {
@@ -690,13 +829,79 @@ function isRegisterScreenOpen() {
   return !registerSection.classList.contains('hidden');
 }
 
+function computeRegisterOriginOffset() {
+  if (!openRegisterBtn) return { x: 0, y: 120 };
+  const rect = openRegisterBtn.getBoundingClientRect();
+  if (!rect || rect.width === 0) return { x: 0, y: 120 };
+  const btnCenterX = rect.left + rect.width / 2;
+  const btnCenterY = rect.top + rect.height / 2;
+  const screenCenterX = window.innerWidth / 2;
+  const screenCenterY = window.innerHeight / 2;
+  return {
+    x: Math.round(btnCenterX - screenCenterX),
+    y: Math.round(btnCenterY - screenCenterY)
+  };
+}
+
+function applyRegisterOriginVars(offset) {
+  registerSection.style.setProperty('--reg-origin-x', `${offset.x}px`);
+  registerSection.style.setProperty('--reg-origin-y', `${offset.y}px`);
+}
+
 function showRegisterScreenOnly() {
+  if (isTransitioningRegister) return;
+  isTransitioningRegister = true;
+
+  const offset = computeRegisterOriginOffset();
+  lastRegisterOriginOffset = offset;
+  applyRegisterOriginVars(offset);
+
   authSection.classList.add('hidden');
-  registerSection.classList.remove('hidden');
+  registerSection.classList.remove('hidden', 'register-expand-in', 'register-suction-out');
   hideNotice();
   resetRegisterFormState();
+
+  void registerSection.offsetWidth;
+  registerSection.classList.add('register-expand-in');
   window.history.pushState({ authView: 'register' }, '', '#register');
-  regName.focus();
+
+  setTimeout(() => {
+    registerSection.classList.remove('register-expand-in');
+    isTransitioningRegister = false;
+    regName.focus();
+  }, 390);
+}
+
+function returnToLoginScreenFromRegister(syncHistory = true) {
+  if (isRegisterScreenOpen() && !registerSection.classList.contains('register-suction-out')) {
+    const offset = computeRegisterOriginOffset();
+    const activeOffset =
+      offset.x === 0 && offset.y === 120 ? lastRegisterOriginOffset : offset;
+    applyRegisterOriginVars(activeOffset);
+
+    registerSection.classList.remove('register-expand-in');
+    registerSection.classList.add('register-suction-out');
+    hideRegisterNotice();
+
+    setTimeout(() => {
+      registerSection.classList.remove('register-suction-out');
+      registerSection.classList.add('hidden');
+      authSection.classList.remove('hidden');
+    }, 310);
+  } else {
+    registerSection.classList.remove('register-expand-in', 'register-suction-out');
+    registerSection.classList.add('hidden');
+    authSection.classList.remove('hidden');
+    hideRegisterNotice();
+  }
+
+  if (syncHistory && !isHandlingHistory && window.history.state && window.history.state.authView === 'register') {
+    isHandlingHistory = true;
+    window.history.back();
+    setTimeout(() => {
+      isHandlingHistory = false;
+    }, 0);
+  }
 }
 
 window.addEventListener('popstate', () => {
@@ -711,9 +916,7 @@ window.addEventListener('popstate', () => {
 
   if (isRegisterScreenOpen()) {
     isHandlingHistory = true;
-    registerSection.classList.add('hidden');
-    authSection.classList.remove('hidden');
-    hideRegisterNotice();
+    returnToLoginScreenFromRegister(false);
     setTimeout(() => {
       isHandlingHistory = false;
     }, 0);
@@ -731,14 +934,20 @@ function transitionAfterDataReady(nextSectionEl, prepareDataFn, onFadeInComplete
 
   const revealWithFadeIn = () => {
     nextSectionEl.classList.remove('hidden', 'screen-fade-out', 'screen-slide-up-in');
-    void nextSectionEl.offsetWidth;
-    nextSectionEl.classList.add('screen-fade-in');
-    setTimeout(() => {
-      nextSectionEl.classList.remove('screen-fade-in');
-      if (typeof onFadeInComplete === 'function') {
+    if (nextSectionEl === boardSection) {
+      triggerBoardStaggerEntrance();
+    } else {
+      void nextSectionEl.offsetWidth;
+      nextSectionEl.classList.add('screen-fade-in');
+      setTimeout(() => {
+        nextSectionEl.classList.remove('screen-fade-in');
+      }, 380);
+    }
+    if (typeof onFadeInComplete === 'function') {
+      setTimeout(() => {
         onFadeInComplete();
-      }
-    }, 380);
+      }, 360);
+    }
   };
 
   if (isRestoringVisible) {
@@ -768,13 +977,16 @@ function enterBoardView(session, data, options = {}) {
     lastRenderedPercent = null;
   }
 
+  logoutTapTimestamps = [];
   currentSession = session;
   savePersistentSession(session);
   lastRefreshedAt = formatNowKorean();
   currentState = {
-    stickers: Number(data.student.stickers) || 0,
+    student: data.student || { name: '', username: session.username, stickers: 0, updatedAt: '' },
+    stickers: Number(data.student && data.student.stickers) || 0,
     goalCount: Number(data.goalCount) || 30,
     rewards: data.rewards || {},
+    rewardClaims: data.rewardClaims || {},
     logs: data.logs || []
   };
 
@@ -796,22 +1008,32 @@ function enterBoardView(session, data, options = {}) {
     transitionAfterDataReady(
       boardSection,
       () => {
-        renderBoard(data.student, currentState.goalCount, currentState.rewards, currentState.logs);
+        renderBoard(
+          currentState.student,
+          currentState.goalCount,
+          currentState.rewards,
+          currentState.logs,
+          currentState.rewardClaims
+        );
       },
       afterBoardShown
     );
   } else {
     restoringSection.classList.add('hidden');
     boardSection.classList.remove('hidden');
-    renderBoard(data.student, currentState.goalCount, currentState.rewards, currentState.logs);
+    renderBoard(
+      currentState.student,
+      currentState.goalCount,
+      currentState.rewards,
+      currentState.logs,
+      currentState.rewardClaims
+    );
 
     if (animateSlideUp) {
-      void boardSection.offsetWidth;
-      boardSection.classList.add('screen-enter-up');
+      triggerBoardStaggerEntrance();
       setTimeout(() => {
-        boardSection.classList.remove('screen-enter-up');
         afterBoardShown();
-      }, 340);
+      }, 460);
     } else {
       afterBoardShown();
     }
@@ -822,12 +1044,28 @@ function openLogoutConfirmPopup() {
   openModalWithAnimation('logout');
 }
 
+function handleMiniCharLogoutTrigger() {
+  if (!currentSession || boardSection.classList.contains('hidden')) return;
+  const now = Date.now();
+  logoutTapTimestamps = logoutTapTimestamps.filter((ts) => now - ts <= LOGOUT_TAP_WINDOW_MS);
+  logoutTapTimestamps.push(now);
+
+  if (logoutTapTimestamps.length >= LOGOUT_TAP_REQUIRED_COUNT) {
+    logoutTapTimestamps = [];
+    openLogoutConfirmPopup();
+  }
+}
+
 function performLogoutToAuthScreen() {
   if (isAnyModalOpen()) {
     hideModalElementImmediate(activeModalType);
   }
   document.body.classList.remove('modal-open');
 
+  clearTimeout(boardEnterTimer);
+  boardSection.classList.remove('is-entering-board');
+
+  logoutTapTimestamps = [];
   currentSession = null;
   lastRefreshedAt = '';
   hasRenderedBoardOnce = false;
@@ -913,16 +1151,7 @@ async function restoreSessionOnBoot() {
 openRegisterBtn.addEventListener('click', showRegisterScreenOnly);
 
 backToLoginBtn.addEventListener('click', () => {
-  registerSection.classList.add('hidden');
-  authSection.classList.remove('hidden');
-  hideRegisterNotice();
-  if (!isHandlingHistory && window.history.state && window.history.state.authView === 'register') {
-    isHandlingHistory = true;
-    window.history.back();
-    setTimeout(() => {
-      isHandlingHistory = false;
-    }, 0);
-  }
+  returnToLoginScreenFromRegister(true);
 });
 
 function showNotice(msg, isSuccess = false) {
@@ -1121,12 +1350,14 @@ loginForm.addEventListener('submit', async (e) => {
   const password = loginPw.value;
 
   if (!username) {
+    triggerLoginErrorShake();
     showToast('아이디를 입력하세요', 3000);
     loginId.focus();
     return;
   }
 
   if (!password) {
+    triggerLoginErrorShake();
     showToast('비밀번호를 입력하세요', 3000);
     loginPw.focus();
     return;
@@ -1153,11 +1384,13 @@ loginForm.addEventListener('submit', async (e) => {
       });
     } else {
       hideActionLoadingOverlay(() => {
+        triggerLoginErrorShake();
         showToast(data.message || '로그인에 실패했습니다.', 3000);
       });
     }
   } catch (err) {
     hideActionLoadingOverlay(() => {
+      triggerLoginErrorShake();
       showToast('서버 연결에 실패했습니다.', 3000);
     });
   } finally {
@@ -1168,6 +1401,7 @@ loginForm.addEventListener('submit', async (e) => {
 async function refreshMyBoard() {
   if (!currentSession || isRefreshingBoard) return;
   setRefreshButtonSpinning(true);
+  showToast('새로고침 요청', 2000);
   showActionLoadingOverlay();
 
   try {
@@ -1181,12 +1415,20 @@ async function refreshMyBoard() {
       const doneTime = formatNowKorean();
       lastRefreshedAt = doneTime;
       currentState = {
+        student: data.student || currentState.student,
         stickers: Number(data.student.stickers) || 0,
         goalCount: Number(data.goalCount) || 30,
         rewards: data.rewards || {},
+        rewardClaims: data.rewardClaims || {},
         logs: data.logs || []
       };
-      renderBoard(data.student, currentState.goalCount, currentState.rewards, currentState.logs);
+      renderBoard(
+        currentState.student,
+        currentState.goalCount,
+        currentState.rewards,
+        currentState.logs,
+        currentState.rewardClaims
+      );
       hideActionLoadingOverlay(() => {
         showToast(`새로고침 완료\n(${doneTime})`, 3000);
       });
@@ -1210,6 +1452,47 @@ async function refreshMyBoard() {
     });
   } finally {
     setRefreshButtonSpinning(false);
+  }
+}
+
+async function handleUseReward(milestone) {
+  if (!currentSession || isUsingReward) return;
+  isUsingReward = true;
+  showActionLoadingOverlay();
+
+  try {
+    const data = await postApi({
+      action: 'useStudentReward',
+      username: currentSession.username,
+      password: currentSession.password,
+      milestone
+    });
+
+    if (data && data.status === 'success') {
+      currentState.rewardClaims = data.rewardClaims || currentState.rewardClaims;
+      renderBoard(
+        currentState.student,
+        currentState.goalCount,
+        currentState.rewards,
+        currentState.logs,
+        currentState.rewardClaims
+      );
+      openRewardPopup(false);
+      hideActionLoadingOverlay(() => {
+        showToast(data.message || '상품을 사용 완료 처리했어요!', 3000);
+      });
+    } else {
+      hideActionLoadingOverlay(() => {
+        showToast((data && data.message) || '상품 사용 처리에 실패했습니다.', 3000);
+      });
+    }
+  } catch (err) {
+    console.error(err);
+    hideActionLoadingOverlay(() => {
+      showToast('서버 연결에 실패했습니다.', 3000);
+    });
+  } finally {
+    isUsingReward = false;
   }
 }
 
@@ -1244,7 +1527,7 @@ function createStickerImage(altText = '스티커', fallbackText = '★') {
   return img;
 }
 
-function renderBoard(student, goalCount, rewards, logs) {
+function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
   const count = Math.max(0, Number(student.stickers) || 0);
   const safeGoal = Math.max(1, Number(goalCount) || 30);
   const percent = Math.min(100, Math.round((count / safeGoal) * 100));
@@ -1273,7 +1556,7 @@ function renderBoard(student, goalCount, rewards, logs) {
   updatedAtText.textContent = student.updatedAt ? `스티커 반영: ${student.updatedAt}` : '';
 
   if (goalHint) {
-    goalHint.textContent = '';
+    goalHint.textContent = buildNextRewardHintText(count, safeGoal, rewards, rewardClaims, logs);
   }
 
   const maxStickerNum = Math.max(safeGoal, count);
@@ -1288,15 +1571,29 @@ function renderBoard(student, goalCount, rewards, logs) {
   for (let r = 0; r < totalRows; r++) {
     const startNum = r * 10 + 1;
     const endNum = (r + 1) * 10;
-    const rewardName = rewards[String(endNum)] || '선생님 지정 상품';
+    const claimInfo = getClaimInfoForMilestone(endNum, count, rewards, rewardClaims, logs);
+    const rewardName = claimInfo.rewardTitle;
 
     const rowBlock = document.createElement('div');
     rowBlock.className = 'sticker-row-block';
 
     const headerBar = document.createElement('div');
     headerBar.className = 'row-header-bar';
+
+    let statusBadgeHtml = '';
+    if (claimInfo.achieved) {
+      if (claimInfo.status === 'used') {
+        statusBadgeHtml = '<span class="row-status-pill used">달성 완료 · 사용완료</span>';
+      } else {
+        statusBadgeHtml = '<span class="row-status-pill owned">달성 완료 · 보유</span>';
+      }
+    }
+
     headerBar.innerHTML = `
-      <span class="milestone-tag">${endNum}개 상품</span>
+      <div class="row-header-left">
+        <span class="milestone-tag">${endNum}개 상품</span>
+        ${statusBadgeHtml}
+      </div>
       <span class="row-reward-preview">${escapeHtml(rewardName)}</span>
     `;
 
@@ -1360,28 +1657,70 @@ function renderBoard(student, goalCount, rewards, logs) {
   renderLogsList(logs);
 }
 
-function openRewardPopup() {
+function openRewardPopup(shouldOpenModal = true) {
   const count = currentState.stickers;
   const maxMilestone = Math.max(30, Math.ceil(Math.max(currentState.goalCount, count) / 10) * 10);
   modalRewardList.innerHTML = '';
 
   for (let m = 10; m <= maxMilestone; m += 10) {
-    const title = currentState.rewards[String(m)] || '선생님 지정 상품';
-    const reached = count >= m;
+    const info = getClaimInfoForMilestone(
+      m,
+      count,
+      currentState.rewards,
+      currentState.rewardClaims,
+      currentState.logs
+    );
 
     const row = document.createElement('div');
-    row.className = `modal-reward-row ${reached ? 'reached' : ''}`;
+    let rowClass = 'modal-reward-row';
+    let badgeText = `${Math.max(0, m - count)}개 남음`;
+    let subText = '';
+    let actionHtml = `<span class="modal-reward-badge">${escapeHtml(badgeText)}</span>`;
+
+    if (info.achieved) {
+      if (info.status === 'used') {
+        rowClass += ' reached used';
+        badgeText = '사용완료';
+        subText = info.usedAt ? `달성 완료 · 사용일: ${info.usedAt}` : '달성 완료';
+        actionHtml = `<span class="modal-reward-badge">${escapeHtml(badgeText)}</span>`;
+      } else {
+        rowClass += ' reached';
+        badgeText = '달성 완료 · 보유';
+        subText = info.claimedAt ? `달성 완료 · 획득일: ${info.claimedAt}` : '달성 완료 · 보유 중';
+        actionHtml = `
+          <span class="modal-reward-badge">${escapeHtml(badgeText)}</span>
+          <button type="button" class="btn-use-reward" data-milestone="${m}">사용하기</button>
+        `;
+      }
+    }
+
+    row.className = rowClass;
     row.innerHTML = `
       <div class="modal-reward-left">
         <span class="milestone-tag">${m}개</span>
-        <span class="modal-reward-title">${escapeHtml(title)}</span>
+        <div class="modal-reward-meta">
+          <span class="modal-reward-title">${escapeHtml(info.rewardTitle)}</span>
+          ${subText ? `<span class="modal-reward-sub">${escapeHtml(subText)}</span>` : ''}
+        </div>
       </div>
-      <span class="modal-reward-badge">${reached ? '달성 완료' : `${Math.max(0, m - count)}개 남음`}</span>
+      <div class="modal-reward-actions">
+        ${actionHtml}
+      </div>
     `;
+
+    const useBtn = row.querySelector('.btn-use-reward');
+    if (useBtn) {
+      useBtn.addEventListener('click', () => {
+        handleUseReward(m);
+      });
+    }
+
     modalRewardList.appendChild(row);
   }
 
-  openModalWithAnimation('reward');
+  if (shouldOpenModal) {
+    openModalWithAnimation('reward');
+  }
 }
 
 function openLogsPopup() {
@@ -1389,7 +1728,11 @@ function openLogsPopup() {
   openModalWithAnimation('logs');
 }
 
-rewardGiftBtn.addEventListener('click', openRewardPopup);
+if (miniCharEl) {
+  miniCharEl.addEventListener('click', handleMiniCharLogoutTrigger);
+}
+
+rewardGiftBtn.addEventListener('click', () => openRewardPopup(true));
 closeRewardModalBtn.addEventListener('click', () => closeModalWithAnimation('reward', true));
 rewardModal.addEventListener('click', (e) => {
   if (e.target === rewardModal) closeModalWithAnimation('reward', true);
@@ -1401,15 +1744,10 @@ logsModal.addEventListener('click', (e) => {
   if (e.target === logsModal) closeModalWithAnimation('logs', true);
 });
 
-closeLogoutModalBtn.addEventListener('click', () => closeModalWithAnimation('logout', true));
 cancelLogoutBtn.addEventListener('click', () => closeModalWithAnimation('logout', true));
 confirmLogoutBtn.addEventListener('click', performLogoutToAuthScreen);
-logoutModal.addEventListener('click', (e) => {
-  if (e.target === logoutModal) closeModalWithAnimation('logout', true);
-});
 
 refreshBtn.addEventListener('click', refreshMyBoard);
-logoutBtn.addEventListener('click', openLogoutConfirmPopup);
 
 function escapeHtml(str) {
   return String(str)
