@@ -1067,7 +1067,7 @@ input:focus {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 6px;
   font-size: 0.78rem;
 }
@@ -1076,7 +1076,7 @@ input:focus {
   display: flex;
   align-items: center;
   gap: 5px;
-  min-width: 0;
+  flex-shrink: 0;
 }
 
 .milestone-tag {
@@ -1102,15 +1102,42 @@ input:focus {
 }
 
 .row-reward-preview {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--text-muted);
   font-weight: 700;
-  white-space: nowrap;
+  text-align: right;
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sticker-row-block.is-achieved .row-reward-preview {
   color: var(--outline-brown);
+}
+
+.reward-marquee-inner {
+  display: inline-block;
+  white-space: nowrap;
+  transform: translateX(0);
+}
+
+.row-reward-preview.is-marquee .reward-marquee-inner {
+  animation: rewardMarqueePingPong var(--reward-marquee-duration, 6s) ease-in-out infinite alternate;
+}
+
+@keyframes rewardMarqueePingPong {
+  0% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(0);
+  }
+  82% {
+    transform: translateX(calc(-1 * var(--reward-marquee-shift, 0px)));
+  }
+  100% {
+    transform: translateX(calc(-1 * var(--reward-marquee-shift, 0px)));
+  }
 }
 
 .ten-grid {
