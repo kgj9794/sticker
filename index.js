@@ -2,6 +2,7 @@
 const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxP3PiboebyqRklmB47mRBmz6iDHx_MznplEakZybpEjY-AX6ZedthyU2Bsah4lOr-ATg/exec';
 const STUDENT_SESSION_STORAGE_KEY = 'mymelody_sticker_student_session_v1';
 const STICKER_IMG_SRC = './mymelody.png';
+const GIFT_UNLOCKED_GIF_SRC = './gift.gif';
 const LOADING_GIFS = [
   './loading1.gif',
   './loading2.gif',
@@ -60,6 +61,11 @@ const stickerRowsContainer = document.getElementById('stickerRowsContainer');
 const myLogsList = document.getElementById('myLogsList');
 const refreshBtn = document.getElementById('refreshBtn');
 
+const rewardUnlockedModal = document.getElementById('rewardUnlockedModal');
+const rewardUnlockedGif = document.getElementById('rewardUnlockedGif');
+const rewardUnlockedTitle = document.getElementById('rewardUnlockedTitle');
+const confirmRewardUnlockedBtn = document.getElementById('confirmRewardUnlockedBtn');
+
 const rewardModal = document.getElementById('rewardModal');
 const rewardGiftBtn = document.getElementById('rewardGiftBtn');
 const closeRewardModalBtn = document.getElementById('closeRewardModalBtn');
@@ -80,7 +86,9 @@ let lastRefreshedAt = '';
 let isHandlingHistory = false;
 let isTransitioningRegister = false;
 let lastRegisterOriginOffset = { x: 0, y: 120 };
-let activeModalType = null; // 'reward' | 'logs' | 'logout' | null
+let activeModalType = null; // 'reward' | 'logs' | 'logout' | 'rewardUnlocked' | null
+let rewardUnlockQueue = [];
+let notifiedRewardKeys = new Set(); // `${cycle}:${milestone}`
 let modalTouchStartY = 0;
 let progressAnimRaf = null;
 let odometerAnimRaf = null;
@@ -88,7 +96,6 @@ let hasRenderedBoardOnce = false;
 let lastRenderedStickerCount = null;
 let lastRenderedPercent = null;
 let isRefreshingBoard = false;
-let isUsingReward = false;
 let currentCaptchaCode = '';
 let verifiedUsername = '';
 let isCheckingUsername = false;
@@ -108,6 +115,56 @@ let currentState = {
   rewardClaims: {},
   logs: []
 };
+
+function vibrateDevice(pattern) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  } catch (e) {
+    // 진동 미지원 환경 무시
+  }
+}
+
+function getCycleForStickers(stickerNum, goalCount) {
+  const safeNum = Math.max(1, Number(stickerNum) || 1);
+  const safeGoal = Math.max(10, Number(goalCount) || 30);
+  return Math.ceil(safeNum / safeGoal);
+}
+
+function makeRewardNotifyKey(cycle, milestone) {
+  return `${Number(cycle) || 1}:${Number(milestone) || 0}`;
+}
+
+function normalizeRewardClaimsMap(rawClaims) {
+  const normalized = {};
+  if (!rawClaims) return normalized;
+
+  const entries = Array.isArray(rawClaims)
+    ? rawClaims.map((item, idx) => [item && item.milestone != null ? String(item.milestone) : String(idx + 1), item])
+    : Object.entries(rawClaims);
+
+  entries.forEach(([key, val]) => {
+    if (!val || typeof val !== 'object') return;
+    const msNum = Number(val.milestone || key);
+    const mapKey = Number.isFinite(msNum) && msNum > 0 ? String(msNum) : String(key);
+    const prev = normalized[mapKey];
+
+    const isUsed = val.status === 'used' || Boolean(prev && prev.status === 'used');
+    const achieved = Boolean(val.achieved || (prev && prev.achieved));
+
+    normalized[mapKey] = {
+      milestone: Number.isFinite(msNum) && msNum > 0 ? msNum : (prev ? prev.milestone : 0),
+      rewardTitle: String(val.rewardTitle || (prev && prev.rewardTitle) || '').trim(),
+      achieved,
+      status: isUsed ? 'used' : (val.status || (prev && prev.status) || 'owned'),
+      claimedAt: String(val.claimedAt || (prev && prev.claimedAt) || ''),
+      usedAt: String(val.usedAt || (prev && prev.usedAt) || '')
+    };
+  });
+
+  return normalized;
+}
 
 function enforceNoAutocompleteOnAuthInputs() {
   const inputs = [
@@ -152,6 +209,7 @@ function dismissMobileKeyboard(targetScope = 'all') {
 }
 
 function triggerLoginErrorShake() {
+  vibrateDevice(90);
   if (!authCard || authSection.classList.contains('hidden')) return;
   clearTimeout(loginErrorShakeTimer);
   authCard.classList.remove('login-error-shake');
@@ -442,6 +500,7 @@ function bindModalDragGuard(backdropEl) {
   );
 }
 
+bindModalDragGuard(rewardUnlockedModal);
 bindModalDragGuard(rewardModal);
 bindModalDragGuard(logsModal);
 bindModalDragGuard(logoutModal);
@@ -730,7 +789,7 @@ function animateProgressFromZero(targetPercent) {
 
 function getClaimInfoForMilestone(milestone, count, rewards, rewardClaims, logs) {
   const safeRewards = rewards || {};
-  const claims = rewardClaims || {};
+  const claims = normalizeRewardClaimsMap(rewardClaims);
   const fromDb = claims[String(milestone)];
   const title = (fromDb && fromDb.rewardTitle) || safeRewards[String(milestone)] || `${milestone}개 달성 상품`;
 
@@ -739,6 +798,7 @@ function getClaimInfoForMilestone(milestone, count, rewards, rewardClaims, logs)
       milestone,
       rewardTitle: title,
       achieved: true,
+      alreadyReceivedOrUsed: Boolean(fromDb.status === 'used' || fromDb.usedAt || fromDb.claimedAt),
       status: fromDb.status === 'used' ? 'used' : 'owned',
       claimedAt: fromDb.claimedAt || '',
       usedAt: fromDb.usedAt || ''
@@ -761,10 +821,145 @@ function getClaimInfoForMilestone(milestone, count, rewards, rewardClaims, logs)
     milestone,
     rewardTitle: title,
     achieved,
+    alreadyReceivedOrUsed: false,
     status: achieved ? 'owned' : 'locked',
     claimedAt: '',
     usedAt: ''
   };
+}
+
+function recordInitialAchievedRewards(count, goalCount, rewards, rewardClaims, logs) {
+  const safeCount = Math.max(0, Number(count) || 0);
+  const safeGoal = Math.max(10, Number(goalCount) || 30);
+  const maxMilestone = Math.max(
+    10,
+    Math.ceil(Math.max(safeGoal, safeCount) / 10) * 10
+  );
+
+  for (let m = 10; m <= maxMilestone; m += 10) {
+    const info = getClaimInfoForMilestone(m, safeCount, rewards, rewardClaims, logs);
+    if (safeCount >= m || info.alreadyReceivedOrUsed || info.status === 'used') {
+      const cycle = getCycleForStickers(m, safeGoal);
+      notifiedRewardKeys.add(makeRewardNotifyKey(cycle, m));
+    }
+  }
+}
+
+function getOwnedRewardsList() {
+  const count = currentState.stickers;
+  const maxMilestone = Math.max(
+    10,
+    Math.ceil(Math.max(currentState.goalCount, count) / 10) * 10
+  );
+  const ownedList = [];
+  const seenMilestones = new Set();
+
+  for (let m = 10; m <= maxMilestone; m += 10) {
+    if (seenMilestones.has(m)) continue;
+    const info = getClaimInfoForMilestone(
+      m,
+      count,
+      currentState.rewards,
+      currentState.rewardClaims,
+      currentState.logs
+    );
+    if (info.achieved) {
+      seenMilestones.add(m);
+      ownedList.push(info);
+    }
+  }
+  return ownedList;
+}
+
+function findNewlyAchievedRewards(prevCount, nextCount, goalCount, rewards, rewardClaims, logs) {
+  const safePrev = Math.max(0, Number(prevCount) || 0);
+  const safeNext = Math.max(0, Number(nextCount) || 0);
+  const safeGoal = Math.max(10, Number(goalCount) || 30);
+  if (safeNext <= safePrev) return [];
+
+  const maxMilestone = Math.max(
+    10,
+    Math.ceil(Math.max(safeGoal, safeNext) / 10) * 10
+  );
+  const newlyUnlocked = [];
+
+  for (let m = 10; m <= maxMilestone; m += 10) {
+    if (safePrev < m && safeNext >= m) {
+      const cycle = getCycleForStickers(m, safeGoal);
+      const notifyKey = makeRewardNotifyKey(cycle, m);
+
+      if (notifiedRewardKeys.has(notifyKey)) {
+        continue;
+      }
+
+      const info = getClaimInfoForMilestone(m, safeNext, rewards, rewardClaims, logs);
+      if (info.status === 'used' || info.alreadyReceivedOrUsed) {
+        notifiedRewardKeys.add(notifyKey);
+        continue;
+      }
+
+      newlyUnlocked.push({
+        key: notifyKey,
+        milestone: m,
+        rewardTitle: info.rewardTitle || `${m}개 달성 상품`
+      });
+    }
+  }
+  return newlyUnlocked;
+}
+
+function showNextRewardUnlockedPopup() {
+  if (!rewardUnlockedModal || !rewardUnlockedTitle || !rewardUnlockedGif) return;
+  if (rewardUnlockQueue.length === 0) return;
+
+  const nextReward = rewardUnlockQueue.shift();
+  if (nextReward && nextReward.key) {
+    notifiedRewardKeys.add(nextReward.key);
+  }
+  rewardUnlockedTitle.textContent = `${nextReward.rewardTitle} 달성!`;
+  rewardUnlockedGif.src = `${GIFT_UNLOCKED_GIF_SRC}?v=${Date.now()}_${nextReward.milestone}`;
+
+  if (activeModalType && activeModalType !== 'rewardUnlocked') {
+    hideModalElementImmediate(activeModalType);
+  }
+
+  activeModalType = 'rewardUnlocked';
+  document.body.classList.add('modal-open');
+  clearTimeout(rewardUnlockedModal._closeTimer);
+  rewardUnlockedModal.classList.remove('closing');
+  rewardUnlockedModal.classList.remove('hidden');
+  void rewardUnlockedModal.offsetWidth;
+}
+
+function closeRewardUnlockedPopup() {
+  if (!rewardUnlockedModal || rewardUnlockedModal.classList.contains('hidden')) return;
+
+  clearTimeout(rewardUnlockedModal._closeTimer);
+  rewardUnlockedModal.classList.add('closing');
+  rewardUnlockedModal._closeTimer = setTimeout(() => {
+    rewardUnlockedModal.classList.remove('closing');
+    rewardUnlockedModal.classList.add('hidden');
+
+    if (rewardUnlockQueue.length > 0) {
+      showNextRewardUnlockedPopup();
+    } else if (activeModalType === 'rewardUnlocked') {
+      activeModalType = null;
+      document.body.classList.remove('modal-open');
+    }
+  }, 220);
+}
+
+function enqueueRewardUnlockedPopups(unlockedList) {
+  if (!Array.isArray(unlockedList) || unlockedList.length === 0) return;
+  const filtered = unlockedList.filter((item) => item && (!item.key || !notifiedRewardKeys.has(item.key)));
+  if (filtered.length === 0) return;
+  filtered.forEach((item) => {
+    if (item.key) notifiedRewardKeys.add(item.key);
+  });
+  rewardUnlockQueue.push(...filtered);
+  if (activeModalType !== 'rewardUnlocked') {
+    showNextRewardUnlockedPopup();
+  }
 }
 
 function buildNextRewardHintText(count, safeGoal, rewards, rewardClaims, logs = []) {
@@ -791,6 +986,7 @@ function getModalElement(type) {
   if (type === 'reward') return rewardModal;
   if (type === 'logs') return logsModal;
   if (type === 'logout') return logoutModal;
+  if (type === 'rewardUnlocked') return rewardUnlockedModal;
   return null;
 }
 
@@ -835,6 +1031,10 @@ function hideModalElementImmediate(type) {
 
 function closeModalWithAnimation(type = activeModalType, syncHistory = true) {
   if (!type) return;
+  if (type === 'rewardUnlocked') {
+    closeRewardUnlockedPopup();
+    return;
+  }
   const target = getModalElement(type);
   if (!target || target.classList.contains('hidden')) return;
 
@@ -958,6 +1158,10 @@ function returnToLoginScreenFromRegister(syncHistory = true) {
 
 window.addEventListener('popstate', () => {
   if (isAnyModalOpen()) {
+    if (activeModalType === 'rewardUnlocked') {
+      closeRewardUnlockedPopup();
+      return;
+    }
     isHandlingHistory = true;
     closeModalWithAnimation(activeModalType, false);
     setTimeout(() => {
@@ -1026,6 +1230,8 @@ function enterBoardView(session, data, options = {}) {
     hasRenderedBoardOnce = false;
     lastRenderedStickerCount = null;
     lastRenderedPercent = null;
+    rewardUnlockQueue = [];
+    notifiedRewardKeys = new Set();
   }
 
   logoutTapTimestamps = [];
@@ -1038,9 +1244,19 @@ function enterBoardView(session, data, options = {}) {
     stickers: Number(data.student && data.student.stickers) || 0,
     goalCount: Number(data.goalCount) || 30,
     rewards: data.rewards || {},
-    rewardClaims: data.rewardClaims || {},
+    rewardClaims: normalizeRewardClaimsMap(data.rewardClaims),
     logs: data.logs || []
   };
+
+  if (isFreshLogin) {
+    recordInitialAchievedRewards(
+      currentState.stickers,
+      currentState.goalCount,
+      currentState.rewards,
+      currentState.rewardClaims,
+      currentState.logs
+    );
+  }
 
   authSection.classList.add('hidden');
   authSection.classList.remove('screen-enter-up', 'screen-exit-down', 'screen-fade-in', 'screen-fade-out');
@@ -1119,6 +1335,8 @@ function performLogoutToAuthScreen() {
   if (isAnyModalOpen()) {
     hideModalElementImmediate(activeModalType);
   }
+  rewardUnlockQueue = [];
+  notifiedRewardKeys = new Set();
   document.body.classList.remove('modal-open');
 
   clearTimeout(boardEnterTimer);
@@ -1538,6 +1756,7 @@ loginForm.addEventListener('submit', async (e) => {
 
 async function refreshMyBoard() {
   if (!currentSession || isRefreshingBoard) return;
+  const prevCount = Math.max(0, Number(currentState.stickers) || 0);
   setRefreshButtonSpinning(true);
   showToast('새로고침 요청', 2000);
   showActionLoadingOverlay();
@@ -1551,15 +1770,39 @@ async function refreshMyBoard() {
 
     if (data.status === 'success') {
       const doneTime = formatNowKorean();
+      const nextCount = Math.max(0, Number(data.student && data.student.stickers) || 0);
+      const nextGoalCount = Number(data.goalCount) || 30;
+      const nextRewards = data.rewards || {};
+      const nextRewardClaims = normalizeRewardClaimsMap(data.rewardClaims);
+      const nextLogs = data.logs || [];
+
+      const diff = nextCount - prevCount;
+      let diffLabel = '(변화 없음)';
+      if (diff > 0) {
+        diffLabel = `(+${diff} 획득)`;
+      } else if (diff < 0) {
+        diffLabel = `(-${Math.abs(diff)} 회수)`;
+      }
+
+      const newlyUnlockedRewards = findNewlyAchievedRewards(
+        prevCount,
+        nextCount,
+        nextGoalCount,
+        nextRewards,
+        nextRewardClaims,
+        nextLogs
+      );
+
       lastRefreshedAt = doneTime;
       currentState = {
         student: data.student || currentState.student,
-        stickers: Number(data.student.stickers) || 0,
-        goalCount: Number(data.goalCount) || 30,
-        rewards: data.rewards || {},
-        rewardClaims: data.rewardClaims || {},
-        logs: data.logs || []
+        stickers: nextCount,
+        goalCount: nextGoalCount,
+        rewards: nextRewards,
+        rewardClaims: nextRewardClaims,
+        logs: nextLogs
       };
+
       renderBoard(
         currentState.student,
         currentState.goalCount,
@@ -1567,8 +1810,16 @@ async function refreshMyBoard() {
         currentState.logs,
         currentState.rewardClaims
       );
+
+      if (diff !== 0) {
+        vibrateDevice([80, 50, 120]);
+      }
+
       hideActionLoadingOverlay(() => {
-        showToast(`새로고침 완료\n(${doneTime})`, 3000);
+        showToast(`새로고침 완료\n${diffLabel}`, 3000);
+        if (newlyUnlockedRewards.length > 0) {
+          enqueueRewardUnlockedPopups(newlyUnlockedRewards);
+        }
       });
     } else {
       clearPersistentSession();
@@ -1590,47 +1841,6 @@ async function refreshMyBoard() {
     });
   } finally {
     setRefreshButtonSpinning(false);
-  }
-}
-
-async function handleUseReward(milestone) {
-  if (!currentSession || isUsingReward) return;
-  isUsingReward = true;
-  showActionLoadingOverlay();
-
-  try {
-    const data = await postApi({
-      action: 'useStudentReward',
-      username: currentSession.username,
-      password: currentSession.password,
-      milestone
-    });
-
-    if (data && data.status === 'success') {
-      currentState.rewardClaims = data.rewardClaims || currentState.rewardClaims;
-      renderBoard(
-        currentState.student,
-        currentState.goalCount,
-        currentState.rewards,
-        currentState.logs,
-        currentState.rewardClaims
-      );
-      openRewardPopup(false);
-      hideActionLoadingOverlay(() => {
-        showToast(data.message || '상품을 사용 완료 처리했어요!', 3000);
-      });
-    } else {
-      hideActionLoadingOverlay(() => {
-        showToast((data && data.message) || '상품 사용 처리에 실패했습니다.', 3000);
-      });
-    }
-  } catch (err) {
-    console.error(err);
-    hideActionLoadingOverlay(() => {
-      showToast('서버 연결에 실패했습니다.', 3000);
-    });
-  } finally {
-    isUsingReward = false;
   }
 }
 
@@ -1713,24 +1923,19 @@ function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
     const rewardName = claimInfo.rewardTitle;
 
     const rowBlock = document.createElement('div');
-    rowBlock.className = 'sticker-row-block';
+    rowBlock.className = `sticker-row-block${claimInfo.achieved ? ' is-achieved' : ''}`;
 
     const headerBar = document.createElement('div');
     headerBar.className = 'row-header-bar';
 
-    let statusBadgeHtml = '';
-    if (claimInfo.achieved) {
-      if (claimInfo.status === 'used') {
-        statusBadgeHtml = '<span class="row-status-pill used">달성 완료 · 사용완료</span>';
-      } else {
-        statusBadgeHtml = '<span class="row-status-pill owned">달성 완료 · 보유</span>';
-      }
-    }
+    const completedBadgeHtml = claimInfo.achieved
+      ? '<span class="row-completed-badge">달성완료!</span>'
+      : '';
 
     headerBar.innerHTML = `
       <div class="row-header-left">
         <span class="milestone-tag">${endNum}개 상품</span>
-        ${statusBadgeHtml}
+        ${completedBadgeHtml}
       </div>
       <span class="row-reward-preview">${escapeHtml(rewardName)}</span>
     `;
@@ -1796,64 +2001,37 @@ function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
 }
 
 function openRewardPopup(shouldOpenModal = true) {
-  const count = currentState.stickers;
-  const maxMilestone = Math.max(30, Math.ceil(Math.max(currentState.goalCount, count) / 10) * 10);
+  const ownedList = getOwnedRewardsList();
   modalRewardList.innerHTML = '';
 
-  for (let m = 10; m <= maxMilestone; m += 10) {
-    const info = getClaimInfoForMilestone(
-      m,
-      count,
-      currentState.rewards,
-      currentState.rewardClaims,
-      currentState.logs
-    );
+  if (ownedList.length === 0) {
+    modalRewardList.innerHTML =
+      '<p class="modal-reward-empty">아직 달성해 보유한 상품이 없어요.<br />스티커를 모아 첫 상품에 도전해보세요!</p>';
+  } else {
+    ownedList.forEach(info => {
+      const isUsed = info.status === 'used';
+      const row = document.createElement('div');
+      row.className = `modal-reward-row${isUsed ? ' used' : ''}`;
 
-    const row = document.createElement('div');
-    let rowClass = 'modal-reward-row';
-    let badgeText = `${Math.max(0, m - count)}개 남음`;
-    let subText = '';
-    let actionHtml = `<span class="modal-reward-badge">${escapeHtml(badgeText)}</span>`;
+      const badgeText = isUsed ? '사용완료' : '보유 중';
+      const subText = isUsed
+        ? (info.usedAt ? `사용일: ${info.usedAt}` : '선생님 사용 처리 완료')
+        : (info.claimedAt ? `획득일: ${info.claimedAt}` : '보유 중인 상품');
 
-    if (info.achieved) {
-      if (info.status === 'used') {
-        rowClass += ' reached used';
-        badgeText = '사용완료';
-        subText = info.usedAt ? `달성 완료 · 사용일: ${info.usedAt}` : '달성 완료';
-        actionHtml = `<span class="modal-reward-badge">${escapeHtml(badgeText)}</span>`;
-      } else {
-        rowClass += ' reached';
-        badgeText = '달성 완료 · 보유';
-        subText = info.claimedAt ? `달성 완료 · 획득일: ${info.claimedAt}` : '달성 완료 · 보유 중';
-        actionHtml = `
-          <span class="modal-reward-badge">${escapeHtml(badgeText)}</span>
-          <button type="button" class="btn-use-reward" data-milestone="${m}">사용하기</button>
-        `;
-      }
-    }
-
-    row.className = rowClass;
-    row.innerHTML = `
-      <div class="modal-reward-left">
-        <span class="milestone-tag">${m}개</span>
-        <div class="modal-reward-meta">
-          <span class="modal-reward-title">${escapeHtml(info.rewardTitle)}</span>
-          ${subText ? `<span class="modal-reward-sub">${escapeHtml(subText)}</span>` : ''}
+      row.innerHTML = `
+        <div class="modal-reward-left">
+          <span class="milestone-tag">${info.milestone}개</span>
+          <div class="modal-reward-meta">
+            <span class="modal-reward-title">${escapeHtml(info.rewardTitle)}</span>
+            <span class="modal-reward-sub">${escapeHtml(subText)}</span>
+          </div>
         </div>
-      </div>
-      <div class="modal-reward-actions">
-        ${actionHtml}
-      </div>
-    `;
-
-    const useBtn = row.querySelector('.btn-use-reward');
-    if (useBtn) {
-      useBtn.addEventListener('click', () => {
-        handleUseReward(m);
-      });
-    }
-
-    modalRewardList.appendChild(row);
+        <div class="modal-reward-actions">
+          <span class="modal-reward-badge">${escapeHtml(badgeText)}</span>
+        </div>
+      `;
+      modalRewardList.appendChild(row);
+    });
   }
 
   if (shouldOpenModal) {
@@ -1869,6 +2047,15 @@ function openLogsPopup() {
 if (miniCharEl) {
   miniCharEl.addEventListener('pointerdown', onMiniCharPressed);
   miniCharEl.addEventListener('click', onMiniCharPressed);
+}
+
+if (confirmRewardUnlockedBtn) {
+  confirmRewardUnlockedBtn.addEventListener('click', closeRewardUnlockedPopup);
+}
+if (rewardUnlockedModal) {
+  rewardUnlockedModal.addEventListener('click', (e) => {
+    if (e.target === rewardUnlockedModal) closeRewardUnlockedPopup();
+  });
 }
 
 rewardGiftBtn.addEventListener('click', () => openRewardPopup(true));
