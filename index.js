@@ -31,6 +31,7 @@ const loginForm = document.getElementById('loginForm');
 const loginSubmitBtn = document.getElementById('loginSubmitBtn');
 const loginSubmitLabel = loginSubmitBtn.querySelector('.btn-label');
 const registerForm = document.getElementById('registerForm');
+const registerSubmitBtn = document.getElementById('registerSubmitBtn');
 const authNotice = document.getElementById('authNotice');
 const registerNotice = document.getElementById('registerNotice');
 
@@ -91,6 +92,7 @@ let isUsingReward = false;
 let currentCaptchaCode = '';
 let verifiedUsername = '';
 let isCheckingUsername = false;
+let isSubmittingRegister = false;
 let loadingFadeTimer = null;
 let loadingTextTimer = null;
 let loadingTextIndex = 0;
@@ -107,20 +109,46 @@ let currentState = {
   logs: []
 };
 
-function dismissMobileKeyboard() {
+function enforceNoAutocompleteOnAuthInputs() {
+  const inputs = [
+    loginId,
+    loginPw,
+    regName,
+    regId,
+    regPw,
+    regPwConfirm,
+    regCaptchaInput
+  ];
+  inputs.forEach((el) => {
+    if (!el) return;
+    el.setAttribute('autocomplete', el.type === 'password' ? 'new-password' : 'off');
+    el.setAttribute('autocorrect', 'off');
+    el.setAttribute('autocapitalize', 'off');
+    el.setAttribute('spellcheck', 'false');
+  });
+}
+
+function dismissMobileKeyboard(targetScope = 'all') {
   const activeEl = document.activeElement;
   if (activeEl && typeof activeEl.blur === 'function') {
     activeEl.blur();
   }
-  if (loginId && typeof loginId.blur === 'function') {
-    loginId.blur();
-  }
-  if (loginPw && typeof loginPw.blur === 'function') {
-    loginPw.blur();
-  }
-  if (loginSubmitBtn && typeof loginSubmitBtn.blur === 'function') {
-    loginSubmitBtn.blur();
-  }
+
+  const loginFields = [loginId, loginPw, loginSubmitBtn];
+  const registerFields = [regName, regId, checkIdBtn, regPw, regPwConfirm, regCaptchaInput, registerSubmitBtn];
+
+  const targets =
+    targetScope === 'login'
+      ? loginFields
+      : targetScope === 'register'
+      ? registerFields
+      : [...loginFields, ...registerFields];
+
+  targets.forEach((el) => {
+    if (el && typeof el.blur === 'function') {
+      el.blur();
+    }
+  });
 }
 
 function triggerLoginErrorShake() {
@@ -280,6 +308,7 @@ function setIdCheckVerified(username, message = '사용 가능한 아이디입�
 
 function resetRegisterFormState() {
   registerForm.reset();
+  enforceNoAutocompleteOnAuthInputs();
   hideRegisterNotice();
   resetIdCheckState();
   refreshCaptcha(true);
@@ -879,36 +908,52 @@ function showRegisterScreenOnly() {
   }, 390);
 }
 
-function returnToLoginScreenFromRegister(syncHistory = true) {
+function runRegisterBackAnimation(onComplete) {
+  dismissMobileKeyboard('register');
+
+  const finishToLogin = () => {
+    registerSection.classList.remove('register-expand-in', 'register-suction-out');
+    registerSection.classList.add('hidden');
+    authSection.classList.remove('hidden', 'screen-exit-down', 'screen-enter-up');
+    void authSection.offsetWidth;
+    authSection.classList.add('screen-enter-up');
+    hideRegisterNotice();
+    setTimeout(() => {
+      authSection.classList.remove('screen-enter-up');
+      isTransitioningRegister = false;
+      if (typeof onComplete === 'function') onComplete();
+    }, 340);
+  };
+
   if (isRegisterScreenOpen() && !registerSection.classList.contains('register-suction-out')) {
+    isTransitioningRegister = true;
     const offset = computeRegisterOriginOffset();
     const activeOffset =
       offset.x === 0 && offset.y === 120 ? lastRegisterOriginOffset : offset;
     applyRegisterOriginVars(activeOffset);
 
     registerSection.classList.remove('register-expand-in');
+    void registerSection.offsetWidth;
     registerSection.classList.add('register-suction-out');
     hideRegisterNotice();
 
     setTimeout(() => {
-      registerSection.classList.remove('register-suction-out');
-      registerSection.classList.add('hidden');
-      authSection.classList.remove('hidden');
+      finishToLogin();
     }, 310);
   } else {
-    registerSection.classList.remove('register-expand-in', 'register-suction-out');
-    registerSection.classList.add('hidden');
-    authSection.classList.remove('hidden');
-    hideRegisterNotice();
+    finishToLogin();
   }
+}
+
+function returnToLoginScreenFromRegister(syncHistory = true) {
+  dismissMobileKeyboard('register');
 
   if (syncHistory && !isHandlingHistory && window.history.state && window.history.state.authView === 'register') {
-    isHandlingHistory = true;
     window.history.back();
-    setTimeout(() => {
-      isHandlingHistory = false;
-    }, 0);
+    return;
   }
+
+  runRegisterBackAnimation();
 }
 
 window.addEventListener('popstate', () => {
@@ -921,12 +966,11 @@ window.addEventListener('popstate', () => {
     return;
   }
 
-  if (isRegisterScreenOpen()) {
+  if (isRegisterScreenOpen() || registerSection.classList.contains('register-suction-out')) {
     isHandlingHistory = true;
-    returnToLoginScreenFromRegister(false);
-    setTimeout(() => {
+    runRegisterBackAnimation(() => {
       isHandlingHistory = false;
-    }, 0);
+    });
   }
 });
 
@@ -1166,9 +1210,21 @@ async function restoreSessionOnBoot() {
 
 openRegisterBtn.addEventListener('click', showRegisterScreenOnly);
 
-backToLoginBtn.addEventListener('click', () => {
-  returnToLoginScreenFromRegister(true);
-});
+if (backToLoginBtn) {
+  backToLoginBtn.addEventListener('pointerdown', () => {
+    dismissMobileKeyboard('register');
+  });
+  backToLoginBtn.addEventListener('touchstart', () => {
+    dismissMobileKeyboard('register');
+  }, { passive: true });
+  backToLoginBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (isTransitioningRegister || registerSection.classList.contains('register-suction-out')) {
+      return;
+    }
+    returnToLoginScreenFromRegister(true);
+  });
+}
 
 function showNotice(msg, isSuccess = false) {
   authNotice.textContent = msg;
@@ -1266,9 +1322,31 @@ checkIdBtn.addEventListener('click', async () => {
   }
 });
 
+if (registerSubmitBtn) {
+  registerSubmitBtn.addEventListener('pointerdown', () => {
+    dismissMobileKeyboard('register');
+  });
+  registerSubmitBtn.addEventListener('touchstart', () => {
+    dismissMobileKeyboard('register');
+  }, { passive: true });
+}
+
+if (regCaptchaInput) {
+  regCaptchaInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      dismissMobileKeyboard('register');
+    }
+  });
+}
+
 registerForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  dismissMobileKeyboard('register');
+  requestAnimationFrame(() => dismissMobileKeyboard('register'));
+  setTimeout(() => dismissMobileKeyboard('register'), 60);
   hideRegisterNotice();
+
+  if (isSubmittingRegister) return;
 
   const name = regName.value.trim();
   const username = regId.value.trim().toLowerCase();
@@ -1332,6 +1410,10 @@ registerForm.addEventListener('submit', async (e) => {
     return;
   }
 
+  isSubmittingRegister = true;
+  if (registerSubmitBtn) registerSubmitBtn.disabled = true;
+  showActionLoadingOverlay();
+
   try {
     const data = await postApi({
       action: 'registerStudent',
@@ -1343,34 +1425,44 @@ registerForm.addEventListener('submit', async (e) => {
 
     if (data.status === 'success') {
       resetRegisterFormState();
-      registerSection.classList.add('hidden');
-      authSection.classList.remove('hidden');
-      showNotice(data.message, true);
-      showToast(data.message, 3000);
+      dismissMobileKeyboard('register');
+      hideActionLoadingOverlay(() => {
+        registerSection.classList.add('hidden');
+        authSection.classList.remove('hidden');
+        showNotice(data.message, true);
+        showToast(data.message, 3000);
+      });
     } else {
       const errMsg = data.message || '신청 처리에 실패했습니다.';
       refreshCaptcha(true);
-      showToast(errMsg, 3000);
+      hideActionLoadingOverlay(() => {
+        showToast(errMsg, 3000);
+      });
     }
   } catch (err) {
     refreshCaptcha(true);
-    showToast('서버 연결에 실패했습니다.', 3000);
+    hideActionLoadingOverlay(() => {
+      showToast('서버 연결에 실패했습니다.', 3000);
+    });
+  } finally {
+    isSubmittingRegister = false;
+    if (registerSubmitBtn) registerSubmitBtn.disabled = false;
   }
 });
 
 if (loginSubmitBtn) {
   loginSubmitBtn.addEventListener('pointerdown', () => {
-    dismissMobileKeyboard();
+    dismissMobileKeyboard('login');
   });
   loginSubmitBtn.addEventListener('touchstart', () => {
-    dismissMobileKeyboard();
+    dismissMobileKeyboard('login');
   }, { passive: true });
 }
 
 if (loginId) {
   loginId.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
-      dismissMobileKeyboard();
+      dismissMobileKeyboard('login');
     }
   });
 }
@@ -1378,16 +1470,16 @@ if (loginId) {
 if (loginPw) {
   loginPw.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
-      dismissMobileKeyboard();
+      dismissMobileKeyboard('login');
     }
   });
 }
 
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  dismissMobileKeyboard();
-  requestAnimationFrame(() => dismissMobileKeyboard());
-  setTimeout(() => dismissMobileKeyboard(), 60);
+  dismissMobileKeyboard('login');
+  requestAnimationFrame(() => dismissMobileKeyboard('login'));
+  setTimeout(() => dismissMobileKeyboard('login'), 60);
   hideNotice();
 
   const username = loginId.value.trim().toLowerCase();
@@ -1419,7 +1511,8 @@ loginForm.addEventListener('submit', async (e) => {
 
     if (data.status === 'success') {
       loginForm.reset();
-      dismissMobileKeyboard();
+      enforceNoAutocompleteOnAuthInputs();
+      dismissMobileKeyboard('login');
       hideActionLoadingOverlay(() => {
         enterBoardView({ username, password }, data, {
           showWelcomeToast: true,
@@ -1803,5 +1896,6 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+enforceNoAutocompleteOnAuthInputs();
 refreshCaptcha(true);
 restoreSessionOnBoot();
