@@ -2,6 +2,7 @@
 const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxP3PiboebyqRklmB47mRBmz6iDHx_MznplEakZybpEjY-AX6ZedthyU2Bsah4lOr-ATg/exec';
 const STUDENT_SESSION_STORAGE_KEY = 'mymelody_sticker_student_session_v1';
 const STICKER_IMG_SRC = './mymelody.png';
+const MILESTONE_STICKER_IMG_SRC = './con.png';
 const GIFT_UNLOCKED_GIF_SRC = './gift.gif';
 const LOADING_GIFS = [
   './loading1.gif',
@@ -10,6 +11,16 @@ const LOADING_GIFS = [
   './loading4.gif',
   './loading5.gif'
 ];
+const ALL_MEDIA_ASSETS = [
+  STICKER_IMG_SRC,
+  MILESTONE_STICKER_IMG_SRC,
+  GIFT_UNLOCKED_GIF_SRC,
+  ...LOADING_GIFS
+];
+const MEDIA_CACHE_NAME = 'mymelody_sticker_media_cache_v1';
+const MEDIA_DB_NAME = 'mymelody_sticker_media_db_v1';
+const MEDIA_DB_STORE = 'images';
+
 const LOADING_TEXT_FRAMES = ['loading.', 'loading..', 'loading...'];
 const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/;
 const LOGOUT_TAP_WINDOW_MS = 5000;
@@ -106,6 +117,9 @@ let boardEnterTimer = null;
 let loginErrorShakeTimer = null;
 let logoutTapTimestamps = [];
 let lastLogoutTriggerAt = 0;
+const objectUrlByAsset = new Map();
+let mediaDbPromise = null;
+
 let currentState = {
   student: { name: '', username: '', stickers: 0, updatedAt: '' },
   stickers: 0,
@@ -114,6 +128,171 @@ let currentState = {
   rewardClaims: {},
   logs: []
 };
+
+function getStickerImageSrcForSlot(slotNumber) {
+  const n = Number(slotNumber) || 0;
+  return n > 0 && n % 10 === 0 ? MILESTONE_STICKER_IMG_SRC : STICKER_IMG_SRC;
+}
+
+function openMediaDb() {
+  if (mediaDbPromise) return mediaDbPromise;
+  if (typeof indexedDB === 'undefined') {
+    mediaDbPromise = Promise.resolve(null);
+    return mediaDbPromise;
+  }
+
+  mediaDbPromise = new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(MEDIA_DB_NAME, 1);
+      req.onupgradeneeded = (event) => {
+        const db = event.target.result;
+        if (!db.objectStoreNames.contains(MEDIA_DB_STORE)) {
+          db.createObjectStore(MEDIA_DB_STORE, { keyPath: 'url' });
+        }
+      };
+      req.onsuccess = (event) => resolve(event.target.result);
+      req.onerror = () => resolve(null);
+    } catch (e) {
+      resolve(null);
+    }
+  });
+  return mediaDbPromise;
+}
+
+async function readBlobFromIndexedDb(assetUrl) {
+  const db = await openMediaDb();
+  if (!db) return null;
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(MEDIA_DB_STORE, 'readonly');
+      const store = tx.objectStore(MEDIA_DB_STORE);
+      const req = store.get(assetUrl);
+      req.onsuccess = () => {
+        const record = req.result;
+        resolve(record && record.blob instanceof Blob ? record.blob : null);
+      };
+      req.onerror = () => resolve(null);
+    } catch (e) {
+      resolve(null);
+    }
+  });
+}
+
+async function writeBlobToIndexedDb(assetUrl, blob) {
+  if (!(blob instanceof Blob)) return;
+  const db = await openMediaDb();
+  if (!db) return;
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(MEDIA_DB_STORE, 'readwrite');
+      const store = tx.objectStore(MEDIA_DB_STORE);
+      store.put({ url: assetUrl, blob, savedAt: Date.now() });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch (e) {
+      resolve(false);
+    }
+  });
+}
+
+async function getCachedOrFetchedImageUrl(assetUrl) {
+  const cleanUrl = String(assetUrl || '').trim();
+  if (!cleanUrl) return '';
+  if (objectUrlByAsset.has(cleanUrl)) {
+    return objectUrlByAsset.get(cleanUrl);
+  }
+
+  let blob = null;
+
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(MEDIA_CACHE_NAME);
+      const cachedRes = await cache.match(cleanUrl);
+      if (cachedRes && cachedRes.ok) {
+        blob = await cachedRes.blob();
+      }
+    } catch (e) {
+      // Cache Storage 접근 실패 시 IndexedDB 폴백
+    }
+  }
+
+  if (!blob) {
+    blob = await readBlobFromIndexedDb(cleanUrl);
+  }
+
+  if (!blob) {
+    try {
+      const res = await fetch(cleanUrl, { cache: 'force-cache' });
+      if (res && res.ok) {
+        const cloned = res.clone();
+        blob = await res.blob();
+        if (typeof caches !== 'undefined') {
+          try {
+            const cache = await caches.open(MEDIA_CACHE_NAME);
+            await cache.put(cleanUrl, cloned);
+          } catch (e) {}
+        }
+        await writeBlobToIndexedDb(cleanUrl, blob);
+      }
+    } catch (e) {
+      return cleanUrl;
+    }
+  } else {
+    writeBlobToIndexedDb(cleanUrl, blob);
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(MEDIA_CACHE_NAME);
+        const existing = await cache.match(cleanUrl);
+        if (!existing) {
+          await cache.put(cleanUrl, new Response(blob, { headers: { 'Content-Type': blob.type || 'image/png' } }));
+        }
+      } catch (e) {}
+    }
+  }
+
+  if (blob instanceof Blob && blob.size > 0) {
+    const objUrl = URL.createObjectURL(blob);
+    objectUrlByAsset.set(cleanUrl, objUrl);
+    return objUrl;
+  }
+
+  return cleanUrl;
+}
+
+async function applyFastCachedSrcToImage(imgEl, assetUrl, cacheBustSuffix = '') {
+  if (!imgEl || !assetUrl) return;
+  const cleanAsset = String(assetUrl).split('?')[0].split('#')[0];
+  imgEl.dataset.baseGifSrc = cleanAsset;
+
+  const resolvedUrl = await getCachedOrFetchedImageUrl(cleanAsset);
+  if (!resolvedUrl) {
+    imgEl.src = cacheBustSuffix ? `${cleanAsset}?${cacheBustSuffix}` : cleanAsset;
+    return;
+  }
+
+  if (resolvedUrl.startsWith('blob:')) {
+    imgEl.src = resolvedUrl;
+  } else {
+    imgEl.src = cacheBustSuffix ? `${resolvedUrl}?${cacheBustSuffix}` : resolvedUrl;
+  }
+}
+
+async function primeMediaCacheAndDb() {
+  await Promise.allSettled(
+    ALL_MEDIA_ASSETS.map(async (asset) => {
+      await getCachedOrFetchedImageUrl(asset);
+    })
+  );
+  document.querySelectorAll('img').forEach((img) => {
+    const raw = img.dataset.baseGifSrc || img.getAttribute('src') || '';
+    const clean = raw.split('?')[0].split('#')[0];
+    if (ALL_MEDIA_ASSETS.includes(clean)) {
+      applyFastCachedSrcToImage(img, clean);
+    }
+  });
+}
 
 function isGifUrl(src) {
   return /\.gif(\?|#|$)/i.test(String(src || '').trim());
@@ -127,7 +306,7 @@ function restartGifLoop(imgEl, baseSrc) {
 
   imgEl.dataset.baseGifSrc = cleanBase;
   imgEl.dataset.looping = 'true';
-  imgEl.src = `${cleanBase}?loop=${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  applyFastCachedSrcToImage(imgEl, cleanBase);
 }
 
 function enforceInfiniteGifPlayback(rootEl = document) {
@@ -143,7 +322,6 @@ function enforceInfiniteGifPlayback(rootEl = document) {
     if (!img.dataset.gifLoopObserverBound) {
       img.dataset.gifLoopObserverBound = '1';
       img.addEventListener('load', () => {
-        // GIF 프레임이 멈추거나 화면 복귀 시 끊기지 않도록 상태 유지
         img.dataset.gifLoadedAt = String(Date.now());
       });
     }
@@ -369,12 +547,20 @@ function applyRandomLoadingGifToImage(imgEl) {
   const chosenGif = pickRandomLoadingGif();
   imgEl.dataset.baseGifSrc = chosenGif;
   imgEl.dataset.looping = 'true';
-  const loopSrc = `${chosenGif}?loop=${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   imgEl.dataset.retried = '';
   imgEl.dataset.fallbackIdx = '0';
-  imgEl.src = '';
-  void imgEl.offsetWidth;
-  imgEl.src = loopSrc;
+
+  const cachedObjUrl = objectUrlByAsset.get(chosenGif);
+  if (cachedObjUrl) {
+    imgEl.src = '';
+    void imgEl.offsetWidth;
+    imgEl.src = cachedObjUrl;
+  } else {
+    imgEl.src = '';
+    void imgEl.offsetWidth;
+    imgEl.src = chosenGif;
+    applyFastCachedSrcToImage(imgEl, chosenGif);
+  }
 }
 
 function showActionLoadingOverlay() {
@@ -495,13 +681,13 @@ function attachImageFallback(imgEl, fallbackText = '★') {
         imgEl.dataset.fallbackIdx = String(nextIdx + 1);
         const fallbackGif = LOADING_GIFS[nextIdx];
         imgEl.dataset.baseGifSrc = fallbackGif;
-        imgEl.src = `${fallbackGif}?loop=${Date.now()}`;
+        imgEl.src = fallbackGif;
         return;
       }
     }
     if (imgEl.dataset.retried !== '1') {
       imgEl.dataset.retried = '1';
-      imgEl.src = `${STICKER_IMG_SRC}?v=${Date.now()}`;
+      imgEl.src = STICKER_IMG_SRC;
       return;
     }
     const span = document.createElement('span');
@@ -514,6 +700,7 @@ function attachImageFallback(imgEl, fallbackText = '★') {
 
 document.querySelectorAll('img').forEach((img) => attachImageFallback(img, '♡'));
 enforceInfiniteGifPlayback(document);
+primeMediaCacheAndDb();
 
 (function registerPwaServiceWorker() {
   if ('serviceWorker' in navigator) {
@@ -1032,7 +1219,7 @@ function showNextRewardUnlockedPopup() {
   rewardUnlockedTitle.textContent = `${nextReward.rewardTitle} 달성!`;
   rewardUnlockedGif.dataset.baseGifSrc = GIFT_UNLOCKED_GIF_SRC;
   rewardUnlockedGif.dataset.looping = 'true';
-  rewardUnlockedGif.src = `${GIFT_UNLOCKED_GIF_SRC}?loop=${Date.now()}_${nextReward.milestone}`;
+  applyFastCachedSrcToImage(rewardUnlockedGif, GIFT_UNLOCKED_GIF_SRC);
 
   if (activeModalType && activeModalType !== 'rewardUnlocked') {
     hideModalElementImmediate(activeModalType);
@@ -1968,11 +2155,15 @@ function renderLogsList(logs) {
   });
 }
 
-function createStickerImage(altText = '스티커', fallbackText = '★') {
+function createStickerImage(altText = '스티커', fallbackText = '★', slotNumber = 0) {
+  const assetSrc = getStickerImageSrcForSlot(slotNumber);
   const img = document.createElement('img');
-  img.src = STICKER_IMG_SRC;
+  img.src = objectUrlByAsset.get(assetSrc) || assetSrc;
   img.alt = altText;
   attachImageFallback(img, fallbackText);
+  if (!objectUrlByAsset.has(assetSrc)) {
+    applyFastCachedSrcToImage(img, assetSrc);
+  }
   return img;
 }
 
@@ -2071,7 +2262,7 @@ function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
 
       slot.className = `sticker-slot ${isStamped ? 'stamped' : ''} ${isMilestoneEnd ? 'milestone-end' : ''} ${popClass}`;
       if (isStamped) {
-        slot.appendChild(createStickerImage('스티커', '★'));
+        slot.appendChild(createStickerImage('스티커', '★', num));
       } else if (isPopBurstSlot) {
         const numSpan = document.createElement('span');
         numSpan.textContent = String(num);
@@ -2079,7 +2270,7 @@ function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
         const spriteSpan = document.createElement('span');
         spriteSpan.className = 'sticker-pop-sprite';
         spriteSpan.setAttribute('aria-hidden', 'true');
-        spriteSpan.appendChild(createStickerImage('', '★'));
+        spriteSpan.appendChild(createStickerImage('', '★', num));
 
         slot.appendChild(numSpan);
         slot.appendChild(spriteSpan);
