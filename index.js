@@ -115,6 +115,69 @@ let currentState = {
   logs: []
 };
 
+function isGifUrl(src) {
+  return /\.gif(\?|#|$)/i.test(String(src || '').trim());
+}
+
+function restartGifLoop(imgEl, baseSrc) {
+  if (!imgEl) return;
+  const rawSrc = baseSrc || imgEl.dataset.baseGifSrc || imgEl.getAttribute('src') || '';
+  const cleanBase = String(rawSrc).split('?')[0].split('#')[0];
+  if (!isGifUrl(cleanBase)) return;
+
+  imgEl.dataset.baseGifSrc = cleanBase;
+  imgEl.dataset.looping = 'true';
+  imgEl.src = `${cleanBase}?loop=${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function enforceInfiniteGifPlayback(rootEl = document) {
+  if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
+  const imgs = rootEl.querySelectorAll('img');
+  imgs.forEach((img) => {
+    const currentSrc = img.dataset.baseGifSrc || img.getAttribute('src') || '';
+    if (!isGifUrl(currentSrc)) return;
+    if (!img.dataset.baseGifSrc) {
+      img.dataset.baseGifSrc = currentSrc.split('?')[0].split('#')[0];
+    }
+    img.dataset.looping = 'true';
+    if (!img.dataset.gifLoopObserverBound) {
+      img.dataset.gifLoopObserverBound = '1';
+      img.addEventListener('load', () => {
+        // GIF 프레임이 멈추거나 화면 복귀 시 끊기지 않도록 상태 유지
+        img.dataset.gifLoadedAt = String(Date.now());
+      });
+    }
+  });
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    document.querySelectorAll('img').forEach((img) => {
+      const base = img.dataset.baseGifSrc || img.getAttribute('src') || '';
+      if (isGifUrl(base) && img.offsetParent !== null) {
+        restartGifLoop(img, base);
+      }
+    });
+  }
+});
+
+(function observeDynamicGifs() {
+  if (typeof MutationObserver === 'undefined' || !document.body) return;
+  const observer = new MutationObserver((mutations) => {
+    mutations.forEach((m) => {
+      m.addedNodes.forEach((node) => {
+        if (!node || node.nodeType !== 1) return;
+        if (node.tagName === 'IMG') {
+          enforceInfiniteGifPlayback(node.parentNode || document);
+        } else {
+          enforceInfiniteGifPlayback(node);
+        }
+      });
+    });
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+})();
+
 (function applyRewardModalStyles() {
   const styleId = 'rewardModalCustomStyles';
   if (!document.getElementById(styleId)) {
@@ -304,6 +367,8 @@ function pickRandomLoadingGif() {
 function applyRandomLoadingGifToImage(imgEl) {
   if (!imgEl) return;
   const chosenGif = pickRandomLoadingGif();
+  imgEl.dataset.baseGifSrc = chosenGif;
+  imgEl.dataset.looping = 'true';
   const loopSrc = `${chosenGif}?loop=${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   imgEl.dataset.retried = '';
   imgEl.dataset.fallbackIdx = '0';
@@ -428,7 +493,9 @@ function attachImageFallback(imgEl, fallbackText = '★') {
       const nextIdx = Number(imgEl.dataset.fallbackIdx);
       if (nextIdx < LOADING_GIFS.length) {
         imgEl.dataset.fallbackIdx = String(nextIdx + 1);
-        imgEl.src = `${LOADING_GIFS[nextIdx]}?loop=${Date.now()}`;
+        const fallbackGif = LOADING_GIFS[nextIdx];
+        imgEl.dataset.baseGifSrc = fallbackGif;
+        imgEl.src = `${fallbackGif}?loop=${Date.now()}`;
         return;
       }
     }
@@ -446,6 +513,7 @@ function attachImageFallback(imgEl, fallbackText = '★') {
 }
 
 document.querySelectorAll('img').forEach((img) => attachImageFallback(img, '♡'));
+enforceInfiniteGifPlayback(document);
 
 (function registerPwaServiceWorker() {
   if ('serviceWorker' in navigator) {
@@ -832,7 +900,6 @@ function animateProgressFromZero(targetPercent) {
   });
 }
 
-// DB(rewardClaims, stickers) 우선 기준으로 마일스톤 상태 산출
 function getClaimInfoForMilestone(milestone, count, rewards, rewardClaims) {
   const safeRewards = rewards || {};
   const claims = normalizeRewardClaimsMap(rewardClaims);
@@ -892,7 +959,6 @@ function getOwnedRewardsList() {
   return ownedList;
 }
 
-// 새로고침 시 새로 10단위 마일스톤을 돌파했고 DB의 popupShown이 아직 true가 아닐 때 팝업 노출
 function findNewlyUnlockedOnRefresh(prevCount, nextCount, rewards, rewardClaims) {
   const safePrev = Math.max(0, Number(prevCount) || 0);
   const safeNext = Math.max(0, Number(nextCount) || 0);
@@ -918,7 +984,6 @@ function findNewlyUnlockedOnRefresh(prevCount, nextCount, rewards, rewardClaims)
   return unlocked;
 }
 
-// 달성 팝업이 한 번이라도 떴을 때 로컬 상태 + DB(PopupShown: FALSE -> TRUE) 갱신
 async function persistRewardPopupShownToDb(milestone) {
   const msNum = Number(milestone);
   if (!Number.isFinite(msNum) || msNum <= 0) return;
@@ -962,11 +1027,12 @@ function showNextRewardUnlockedPopup() {
   const nextReward = rewardUnlockQueue.shift();
   if (!nextReward) return;
 
-  // 팝업이 노출되었으므로 false -> true로 상태 및 DB 반영
   persistRewardPopupShownToDb(nextReward.milestone);
 
   rewardUnlockedTitle.textContent = `${nextReward.rewardTitle} 달성!`;
-  rewardUnlockedGif.src = `${GIFT_UNLOCKED_GIF_SRC}?v=${Date.now()}_${nextReward.milestone}`;
+  rewardUnlockedGif.dataset.baseGifSrc = GIFT_UNLOCKED_GIF_SRC;
+  rewardUnlockedGif.dataset.looping = 'true';
+  rewardUnlockedGif.src = `${GIFT_UNLOCKED_GIF_SRC}?loop=${Date.now()}_${nextReward.milestone}`;
 
   if (activeModalType && activeModalType !== 'rewardUnlocked') {
     hideModalElementImmediate(activeModalType);
@@ -1057,6 +1123,7 @@ function openModalWithAnimation(type) {
   target.classList.remove('closing', 'hidden');
   target.style.display = 'flex';
 
+  enforceInfiniteGifPlayback(target);
   void target.offsetWidth;
   window.history.pushState({ modal: type }, '', `#${type}`);
 }
@@ -1236,6 +1303,7 @@ function transitionAfterDataReady(nextSectionEl, prepareDataFn, onFadeInComplete
 
   const revealWithFadeIn = () => {
     nextSectionEl.classList.remove('hidden', 'screen-fade-out', 'screen-slide-up-in');
+    enforceInfiniteGifPlayback(nextSectionEl);
     if (nextSectionEl === boardSection) {
       triggerBoardStaggerEntrance();
     } else {
@@ -2026,6 +2094,8 @@ function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
     stickerRowsContainer.appendChild(rowBlock);
   }
 
+  enforceInfiniteGifPlayback(stickerRowsContainer);
+
   hasRenderedBoardOnce = true;
   lastRenderedStickerCount = count;
   lastRenderedPercent = percent;
@@ -2077,6 +2147,8 @@ function openRewardPopup(shouldOpenModal = true) {
       modalRewardList.appendChild(row);
     });
   }
+
+  enforceInfiniteGifPlayback(modalRewardList);
 
   if (shouldOpenModal) {
     openModalWithAnimation('reward');
