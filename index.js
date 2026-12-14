@@ -119,6 +119,7 @@ let logoutTapTimestamps = [];
 let lastLogoutTriggerAt = 0;
 const objectUrlByAsset = new Map();
 let mediaDbPromise = null;
+let isDevToolsDebugMode = false;
 
 let currentState = {
   student: { name: '', username: '', stickers: 0, updatedAt: '' },
@@ -128,6 +129,211 @@ let currentState = {
   rewardClaims: {},
   logs: []
 };
+
+function ensureDevToolsDebugGuardUi() {
+  if (document.getElementById('devtoolsDebugGuardStyle')) return;
+
+  const style = document.createElement('style');
+  style.id = 'devtoolsDebugGuardStyle';
+  style.textContent = `
+    #devtoolsDebugGuardOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #140b10;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      text-align: center;
+    }
+    #devtoolsDebugGuardOverlay.is-active {
+      display: flex;
+    }
+    #devtoolsDebugGuardOverlay .debug-guard-card {
+      width: 100%;
+      max-width: 420px;
+      padding: 28px 22px;
+      border-radius: 20px;
+      background: #23131b;
+      border: 1.5px solid rgba(255, 130, 175, 0.45);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+    }
+    #devtoolsDebugGuardOverlay .debug-guard-badge {
+      display: inline-block;
+      padding: 5px 12px;
+      margin-bottom: 14px;
+      border-radius: 999px;
+      background: rgba(255, 82, 136, 0.2);
+      color: #ff8cb3;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    #devtoolsDebugGuardOverlay .debug-guard-title {
+      margin: 0 0 10px;
+      font-size: 19px;
+      font-weight: 800;
+      line-height: 1.4;
+      color: #ffffff;
+    }
+    #devtoolsDebugGuardOverlay .debug-guard-desc {
+      margin: 0 0 20px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: #f3d8e2;
+    }
+    #devtoolsDebugGuardOverlay .debug-guard-btn {
+      width: 100%;
+      height: 44px;
+      border: none;
+      border-radius: 12px;
+      background: #ff6b9d;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    body.devtools-debug-locked > :not(#devtoolsDebugGuardOverlay):not(script):not(style) {
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+  `;
+  document.head.appendChild(style);
+
+  const overlay = document.createElement('div');
+  overlay.id = 'devtoolsDebugGuardOverlay';
+  overlay.setAttribute('role', 'alertdialog');
+  overlay.setAttribute('aria-live', 'assertive');
+  overlay.innerHTML = `
+    <div class="debug-guard-card">
+      <div class="debug-guard-badge">DEBUG MODE</div>
+      <h2 class="debug-guard-title">개발자모드 감지로 디버그 모드에 진입했습니다</h2>
+      <p class="debug-guard-desc">개발자도구를 끄고 다시 진행하십시오.</p>
+      <button type="button" class="debug-guard-btn" id="devtoolsRetryBtn">개발자도구 종료 후 다시 진행</button>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  const retryBtn = document.getElementById('devtoolsRetryBtn');
+  if (retryBtn) {
+    retryBtn.addEventListener('click', () => {
+      evaluateDevToolsState(true);
+    });
+  }
+}
+
+function enterDebugGuardMode() {
+  ensureDevToolsDebugGuardUi();
+  const overlay = document.getElementById('devtoolsDebugGuardOverlay');
+  if (!isDevToolsDebugMode) {
+    isDevToolsDebugMode = true;
+    document.body.classList.add('devtools-debug-locked');
+    if (overlay) {
+      overlay.classList.add('is-active');
+    }
+  }
+  try {
+    // eslint-disable-next-line no-debugger
+    debugger;
+  } catch (e) {
+    // 디버거 예외 무시
+  }
+}
+
+function exitDebugGuardMode() {
+  const overlay = document.getElementById('devtoolsDebugGuardOverlay');
+  if (isDevToolsDebugMode) {
+    isDevToolsDebugMode = false;
+    document.body.classList.remove('devtools-debug-locked');
+    if (overlay) {
+      overlay.classList.remove('is-active');
+    }
+  }
+}
+
+function detectDevToolsOpen() {
+  const widthGap = Math.abs((window.outerWidth || 0) - (window.innerWidth || 0));
+  const heightGap = Math.abs((window.outerHeight || 0) - (window.innerHeight || 0));
+  if (widthGap > 160 || heightGap > 160) {
+    return true;
+  }
+
+  const start = performance.now();
+  try {
+    // eslint-disable-next-line no-debugger
+    debugger;
+  } catch (e) {
+    return false;
+  }
+  const elapsed = performance.now() - start;
+  return elapsed > 120;
+}
+
+function evaluateDevToolsState(forceCheck = false) {
+  if (!forceCheck && isDevToolsDebugMode) {
+    const stillOpen = detectDevToolsOpen();
+    if (!stillOpen) {
+      exitDebugGuardMode();
+    } else {
+      enterDebugGuardMode();
+    }
+    return;
+  }
+
+  if (detectDevToolsOpen()) {
+    enterDebugGuardMode();
+  } else {
+    exitDebugGuardMode();
+  }
+}
+
+(function installDevToolsProtection() {
+  ensureDevToolsDebugGuardUi();
+
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const key = String(e.key || '').toLowerCase();
+      const code = String(e.code || '').toLowerCase();
+      const isF12 = e.keyCode === 123 || key === 'f12' || code === 'f12';
+      const isCtrlOrMeta = Boolean(e.ctrlKey || e.metaKey);
+      const isDevShortcut =
+        isF12 ||
+        (isCtrlOrMeta && e.shiftKey && ['i', 'j', 'c', 'k'].includes(key)) ||
+        (isCtrlOrMeta && key === 'u') ||
+        (e.metaKey && e.altKey && ['i', 'j', 'c', 'u'].includes(key));
+
+      if (isDevShortcut) {
+        e.preventDefault();
+        e.stopPropagation();
+        enterDebugGuardMode();
+        return false;
+      }
+    },
+    true
+  );
+
+  window.addEventListener('resize', () => {
+    const widthGap = Math.abs((window.outerWidth || 0) - (window.innerWidth || 0));
+    const heightGap = Math.abs((window.outerHeight || 0) - (window.innerHeight || 0));
+    if (widthGap > 160 || heightGap > 160) {
+      enterDebugGuardMode();
+    } else if (isDevToolsDebugMode) {
+      evaluateDevToolsState(true);
+    }
+  });
+
+  setInterval(() => {
+    const widthGap = Math.abs((window.outerWidth || 0) - (window.innerWidth || 0));
+    const heightGap = Math.abs((window.outerHeight || 0) - (window.innerHeight || 0));
+    if (widthGap > 160 || heightGap > 160 || isDevToolsDebugMode) {
+      evaluateDevToolsState(true);
+    }
+  }, 1500);
+})();
 
 function getStickerImageSrcForSlot(slotNumber) {
   const n = Number(slotNumber) || 0;
