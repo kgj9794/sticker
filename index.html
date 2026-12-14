@@ -161,7 +161,7 @@
             </h2>
           </div>
           <div class="summary-right">
-            <button type="button" id="rewardGiftBtn" class="gift-btn" aria-label="10개 단위 상품 안내">🎁</button>
+            <button type="button" id="rewardGiftBtn" class="gift-btn" aria-label="내가 보유한 상품 보기">🎁</button>
             <button type="button" id="logsListBtn" class="gift-btn list-btn" aria-label="내 칭찬 기록 보기">📋</button>
           </div>
         </div>
@@ -192,18 +192,32 @@
     </main>
   </div>
 
-  <!-- 10개 단위 상품 안내 팝업 -->
+  <!-- 상품 달성 축하 팝업 -->
+  <div id="rewardUnlockedModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rewardUnlockedTitle">
+    <div class="modal-card reward-unlocked-card">
+      <div class="reward-unlocked-body">
+        <div class="reward-unlocked-circle">
+          <img id="rewardUnlockedGif" src="./gift.gif" alt="선물 달성" class="reward-unlocked-gif" />
+        </div>
+        <h3 id="rewardUnlockedTitle" class="reward-unlocked-title">상품 달성!</h3>
+        <p class="reward-unlocked-desc">사용은 선생님께 문의하세요!</p>
+        <button type="button" id="confirmRewardUnlockedBtn" class="btn-primary reward-unlocked-btn">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 내가 보유한 상품 팝업 -->
   <div id="rewardModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rewardModalTitle">
     <div class="modal-card">
       <header class="modal-header-fixed">
         <div class="modal-top">
           <div class="modal-title-wrap">
             <span class="modal-gift-icon" aria-hidden="true">🎁</span>
-            <h3 id="rewardModalTitle">상품 안내</h3>
+            <h3 id="rewardModalTitle">내가 보유한 상품</h3>
           </div>
           <button type="button" id="closeRewardModalBtn" class="modal-close" aria-label="팝업 닫기">&times;</button>
         </div>
-        <p class="modal-desc">달성한 상품을 확인하고 보유 중인 상품은 사용할 수 있어요.</p>
+        <p class="modal-desc">스티커를 모아 달성한 내 상품 목록이에요. 사용 처리는 선생님께 문의해주세요.</p>
       </header>
       <div class="modal-body">
         <div id="modalRewardList" class="modal-reward-list"></div>
