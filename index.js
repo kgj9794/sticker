@@ -1042,12 +1042,47 @@ function updateStudentGreetingMarquee(text) {
   });
 }
 
+function measureSingleRewardPreviewMarquee(previewEl) {
+  if (!previewEl) return;
+  const inner = previewEl.querySelector('.reward-marquee-inner');
+  if (!inner) return;
+
+  const boxWidth = previewEl.clientWidth;
+  const textWidth = Math.ceil(inner.scrollWidth);
+  const overflowPx = textWidth - boxWidth;
+
+  if (boxWidth > 0 && overflowPx > 1) {
+    const shiftPx = overflowPx + 6;
+    const durationSec = Math.max(4.2, Math.min(10.5, shiftPx / 22));
+    previewEl.style.setProperty('--reward-marquee-shift', `${shiftPx}px`);
+    previewEl.style.setProperty('--reward-marquee-duration', `${durationSec.toFixed(2)}s`);
+    previewEl.classList.add('is-marquee');
+  } else {
+    previewEl.classList.remove('is-marquee');
+    previewEl.style.removeProperty('--reward-marquee-shift');
+    previewEl.style.removeProperty('--reward-marquee-duration');
+  }
+}
+
+function updateAllRewardPreviewsMarquee() {
+  if (!stickerRowsContainer) return;
+  const previews = stickerRowsContainer.querySelectorAll('.row-reward-preview');
+  const runMeasure = () => {
+    previews.forEach((el) => measureSingleRewardPreviewMarquee(el));
+  };
+  requestAnimationFrame(() => {
+    runMeasure();
+    setTimeout(runMeasure, 360);
+  });
+}
+
 window.addEventListener('resize', () => {
   if (!boardSection.classList.contains('hidden') && currentSession) {
     const currentText = studentGreeting.dataset.greetingText;
     if (currentText) {
       updateStudentGreetingMarquee(currentText);
     }
+    updateAllRewardPreviewsMarquee();
   }
 });
 
@@ -1580,6 +1615,7 @@ function transitionAfterDataReady(nextSectionEl, prepareDataFn, onFadeInComplete
     enforceInfiniteGifPlayback(nextSectionEl, true);
     if (nextSectionEl === boardSection) {
       triggerBoardStaggerEntrance();
+      updateAllRewardPreviewsMarquee();
     } else {
       void nextSectionEl.offsetWidth;
       nextSectionEl.classList.add('screen-fade-in');
@@ -1645,6 +1681,7 @@ function enterBoardView(session, data, options = {}) {
     if (data.student && data.student.name) {
       updateStudentGreetingMarquee(`${data.student.name} 학생`);
     }
+    updateAllRewardPreviewsMarquee();
     if (showWelcomeToast && data.student && data.student.name) {
       showToast(`${data.student.name} 학생 환영합니다!`, 3000);
     }
@@ -2323,7 +2360,7 @@ function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
         <span class="milestone-tag">${endNum}개 상품</span>
         ${completedBadgeHtml}
       </div>
-      <span class="row-reward-preview">${escapeHtml(rewardName)}</span>
+      <span class="row-reward-preview"><span class="reward-marquee-inner">${escapeHtml(rewardName)}</span></span>
     `;
 
     const tenGrid = document.createElement('div');
@@ -2384,6 +2421,7 @@ function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
     stickerRowsContainer.appendChild(rowBlock);
   }
 
+  updateAllRewardPreviewsMarquee();
   enforceInfiniteGifPlayback(stickerRowsContainer, false);
 
   hasRenderedBoardOnce = true;
