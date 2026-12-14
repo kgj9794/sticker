@@ -119,7 +119,7 @@ let logoutTapTimestamps = [];
 let lastLogoutTriggerAt = 0;
 const objectUrlByAsset = new Map();
 let mediaDbPromise = null;
-let isDevToolsDebugMode = false;
+let gifLoopKeeperTimer = null;
 
 let currentState = {
   student: { name: '', username: '', stickers: 0, updatedAt: '' },
@@ -130,169 +130,24 @@ let currentState = {
   logs: []
 };
 
-function ensureDevToolsDebugGuardUi() {
-  if (document.getElementById('devtoolsDebugGuardStyle')) return;
+(function applyMilestonePinkSlotStyles() {
+  const styleId = 'milestonePinkSlotCustomStyles';
+  if (document.getElementById(styleId)) return;
 
-  const style = document.createElement('style');
-  style.id = 'devtoolsDebugGuardStyle';
-  style.textContent = `
-    #devtoolsDebugGuardOverlay {
-      position: fixed;
-      inset: 0;
-      z-index: 2147483647;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      background: #140b10;
-      color: #ffffff;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      text-align: center;
-    }
-    #devtoolsDebugGuardOverlay.is-active {
-      display: flex;
-    }
-    #devtoolsDebugGuardOverlay .debug-guard-card {
-      width: 100%;
-      max-width: 420px;
-      padding: 28px 22px;
-      border-radius: 20px;
-      background: #23131b;
-      border: 1.5px solid rgba(255, 130, 175, 0.45);
-      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
-    }
-    #devtoolsDebugGuardOverlay .debug-guard-badge {
-      display: inline-block;
-      padding: 5px 12px;
-      margin-bottom: 14px;
-      border-radius: 999px;
-      background: rgba(255, 82, 136, 0.2);
-      color: #ff8cb3;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-    }
-    #devtoolsDebugGuardOverlay .debug-guard-title {
-      margin: 0 0 10px;
-      font-size: 19px;
-      font-weight: 800;
-      line-height: 1.4;
-      color: #ffffff;
-    }
-    #devtoolsDebugGuardOverlay .debug-guard-desc {
-      margin: 0 0 20px;
-      font-size: 14px;
-      line-height: 1.6;
-      color: #f3d8e2;
-    }
-    #devtoolsDebugGuardOverlay .debug-guard-btn {
-      width: 100%;
-      height: 44px;
-      border: none;
-      border-radius: 12px;
-      background: #ff6b9d;
-      color: #ffffff;
-      font-size: 14px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    body.devtools-debug-locked > :not(#devtoolsDebugGuardOverlay):not(script):not(style) {
-      visibility: hidden !important;
-      pointer-events: none !important;
+  const styleEl = document.createElement('style');
+  styleEl.id = styleId;
+  styleEl.textContent = `
+    .ten-grid .sticker-slot.milestone-end,
+    .ten-grid .sticker-slot.milestone-end.stamped {
+      background: linear-gradient(145deg, #ffeaf2 0%, #ffd8e8 100%) !important;
+      background-color: #ffe2ee !important;
+      border-color: rgba(244, 143, 177, 0.55) !important;
     }
   `;
-  document.head.appendChild(style);
+  document.head.appendChild(styleEl);
+})();
 
-  const overlay = document.createElement('div');
-  overlay.id = 'devtoolsDebugGuardOverlay';
-  overlay.setAttribute('role', 'alertdialog');
-  overlay.setAttribute('aria-live', 'assertive');
-  overlay.innerHTML = `
-    <div class="debug-guard-card">
-      <div class="debug-guard-badge">DEBUG MODE</div>
-      <h2 class="debug-guard-title">개발자모드 감지로 디버그 모드에 진입했습니다</h2>
-      <p class="debug-guard-desc">개발자도구를 끄고 다시 진행하십시오.</p>
-      <button type="button" class="debug-guard-btn" id="devtoolsRetryBtn">개발자도구 종료 후 다시 진행</button>
-    </div>
-  `;
-  document.body.appendChild(overlay);
-
-  const retryBtn = document.getElementById('devtoolsRetryBtn');
-  if (retryBtn) {
-    retryBtn.addEventListener('click', () => {
-      evaluateDevToolsState(true);
-    });
-  }
-}
-
-function enterDebugGuardMode() {
-  ensureDevToolsDebugGuardUi();
-  const overlay = document.getElementById('devtoolsDebugGuardOverlay');
-  if (!isDevToolsDebugMode) {
-    isDevToolsDebugMode = true;
-    document.body.classList.add('devtools-debug-locked');
-    if (overlay) {
-      overlay.classList.add('is-active');
-    }
-  }
-  try {
-    // eslint-disable-next-line no-debugger
-    debugger;
-  } catch (e) {
-    // 디버거 예외 무시
-  }
-}
-
-function exitDebugGuardMode() {
-  const overlay = document.getElementById('devtoolsDebugGuardOverlay');
-  if (isDevToolsDebugMode) {
-    isDevToolsDebugMode = false;
-    document.body.classList.remove('devtools-debug-locked');
-    if (overlay) {
-      overlay.classList.remove('is-active');
-    }
-  }
-}
-
-function detectDevToolsOpen() {
-  const widthGap = Math.abs((window.outerWidth || 0) - (window.innerWidth || 0));
-  const heightGap = Math.abs((window.outerHeight || 0) - (window.innerHeight || 0));
-  if (widthGap > 160 || heightGap > 160) {
-    return true;
-  }
-
-  const start = performance.now();
-  try {
-    // eslint-disable-next-line no-debugger
-    debugger;
-  } catch (e) {
-    return false;
-  }
-  const elapsed = performance.now() - start;
-  return elapsed > 120;
-}
-
-function evaluateDevToolsState(forceCheck = false) {
-  if (!forceCheck && isDevToolsDebugMode) {
-    const stillOpen = detectDevToolsOpen();
-    if (!stillOpen) {
-      exitDebugGuardMode();
-    } else {
-      enterDebugGuardMode();
-    }
-    return;
-  }
-
-  if (detectDevToolsOpen()) {
-    enterDebugGuardMode();
-  } else {
-    exitDebugGuardMode();
-  }
-}
-
-(function installDevToolsProtection() {
-  ensureDevToolsDebugGuardUi();
-
+(function blockDevToolsShortcutsOnly() {
   window.addEventListener(
     'keydown',
     (e) => {
@@ -309,30 +164,11 @@ function evaluateDevToolsState(forceCheck = false) {
       if (isDevShortcut) {
         e.preventDefault();
         e.stopPropagation();
-        enterDebugGuardMode();
         return false;
       }
     },
     true
   );
-
-  window.addEventListener('resize', () => {
-    const widthGap = Math.abs((window.outerWidth || 0) - (window.innerWidth || 0));
-    const heightGap = Math.abs((window.outerHeight || 0) - (window.innerHeight || 0));
-    if (widthGap > 160 || heightGap > 160) {
-      enterDebugGuardMode();
-    } else if (isDevToolsDebugMode) {
-      evaluateDevToolsState(true);
-    }
-  });
-
-  setInterval(() => {
-    const widthGap = Math.abs((window.outerWidth || 0) - (window.innerWidth || 0));
-    const heightGap = Math.abs((window.outerHeight || 0) - (window.innerHeight || 0));
-    if (widthGap > 160 || heightGap > 160 || isDevToolsDebugMode) {
-      evaluateDevToolsState(true);
-    }
-  }, 1500);
 })();
 
 function getStickerImageSrcForSlot(slotNumber) {
@@ -452,14 +288,19 @@ async function getCachedOrFetchedImageUrl(assetUrl) {
         const cache = await caches.open(MEDIA_CACHE_NAME);
         const existing = await cache.match(cleanUrl);
         if (!existing) {
-          await cache.put(cleanUrl, new Response(blob, { headers: { 'Content-Type': blob.type || 'image/png' } }));
+          await cache.put(
+            cleanUrl,
+            new Response(blob, { headers: { 'Content-Type': blob.type || (isGifUrl(cleanUrl) ? 'image/gif' : 'image/png') } })
+          );
         }
       } catch (e) {}
     }
   }
 
   if (blob instanceof Blob && blob.size > 0) {
-    const objUrl = URL.createObjectURL(blob);
+    const mimeType = isGifUrl(cleanUrl) ? 'image/gif' : (blob.type || 'image/png');
+    const typedBlob = blob.type === mimeType ? blob : new Blob([blob], { type: mimeType });
+    const objUrl = URL.createObjectURL(typedBlob);
     objectUrlByAsset.set(cleanUrl, objUrl);
     return objUrl;
   }
@@ -467,22 +308,20 @@ async function getCachedOrFetchedImageUrl(assetUrl) {
   return cleanUrl;
 }
 
-async function applyFastCachedSrcToImage(imgEl, assetUrl, cacheBustSuffix = '') {
+async function applyFastCachedSrcToImage(imgEl, assetUrl, forceGifRestart = false) {
   if (!imgEl || !assetUrl) return;
   const cleanAsset = String(assetUrl).split('?')[0].split('#')[0];
   imgEl.dataset.baseGifSrc = cleanAsset;
 
   const resolvedUrl = await getCachedOrFetchedImageUrl(cleanAsset);
-  if (!resolvedUrl) {
-    imgEl.src = cacheBustSuffix ? `${cleanAsset}?${cacheBustSuffix}` : cleanAsset;
-    return;
-  }
+  const targetUrl = resolvedUrl || cleanAsset;
 
-  if (resolvedUrl.startsWith('blob:')) {
-    imgEl.src = resolvedUrl;
-  } else {
-    imgEl.src = cacheBustSuffix ? `${resolvedUrl}?${cacheBustSuffix}` : resolvedUrl;
+  if (forceGifRestart && isGifUrl(cleanAsset)) {
+    imgEl.src = '';
+    void imgEl.offsetWidth;
   }
+  imgEl.src = targetUrl;
+  imgEl.dataset.gifStartedAt = String(Date.now());
 }
 
 async function primeMediaCacheAndDb() {
@@ -495,7 +334,7 @@ async function primeMediaCacheAndDb() {
     const raw = img.dataset.baseGifSrc || img.getAttribute('src') || '';
     const clean = raw.split('?')[0].split('#')[0];
     if (ALL_MEDIA_ASSETS.includes(clean)) {
-      applyFastCachedSrcToImage(img, clean);
+      applyFastCachedSrcToImage(img, clean, false);
     }
   });
 }
@@ -504,7 +343,18 @@ function isGifUrl(src) {
   return /\.gif(\?|#|$)/i.test(String(src || '').trim());
 }
 
-function restartGifLoop(imgEl, baseSrc) {
+function isElementVisibleOnScreen(el) {
+  if (!el || !el.isConnected) return false;
+  if (el.closest('.hidden')) return false;
+  const style = window.getComputedStyle(el);
+  if (!style || style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
+    return false;
+  }
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+function restartGifLoop(imgEl, baseSrc, forceReset = true) {
   if (!imgEl) return;
   const rawSrc = baseSrc || imgEl.dataset.baseGifSrc || imgEl.getAttribute('src') || '';
   const cleanBase = String(rawSrc).split('?')[0].split('#')[0];
@@ -512,10 +362,24 @@ function restartGifLoop(imgEl, baseSrc) {
 
   imgEl.dataset.baseGifSrc = cleanBase;
   imgEl.dataset.looping = 'true';
-  applyFastCachedSrcToImage(imgEl, cleanBase);
+
+  if (forceReset) {
+    const cachedObjUrl = objectUrlByAsset.get(cleanBase);
+    imgEl.src = '';
+    void imgEl.offsetWidth;
+    if (cachedObjUrl) {
+      imgEl.src = cachedObjUrl;
+    } else {
+      imgEl.src = `${cleanBase}?loop=${Date.now()}`;
+      applyFastCachedSrcToImage(imgEl, cleanBase, false);
+    }
+    imgEl.dataset.gifStartedAt = String(Date.now());
+  } else {
+    applyFastCachedSrcToImage(imgEl, cleanBase, false);
+  }
 }
 
-function enforceInfiniteGifPlayback(rootEl = document) {
+function enforceInfiniteGifPlayback(rootEl = document, forceRestartVisible = false) {
   if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
   const imgs = rootEl.querySelectorAll('img');
   imgs.forEach((img) => {
@@ -525,23 +389,38 @@ function enforceInfiniteGifPlayback(rootEl = document) {
       img.dataset.baseGifSrc = currentSrc.split('?')[0].split('#')[0];
     }
     img.dataset.looping = 'true';
-    if (!img.dataset.gifLoopObserverBound) {
-      img.dataset.gifLoopObserverBound = '1';
-      img.addEventListener('load', () => {
-        img.dataset.gifLoadedAt = String(Date.now());
-      });
+    if (!img.dataset.gifStartedAt) {
+      img.dataset.gifStartedAt = String(Date.now());
+    }
+    if (forceRestartVisible && isElementVisibleOnScreen(img)) {
+      restartGifLoop(img, img.dataset.baseGifSrc, true);
     }
   });
 }
 
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
+function startContinuousGifLoopKeeper() {
+  if (gifLoopKeeperTimer) {
+    clearInterval(gifLoopKeeperTimer);
+  }
+  gifLoopKeeperTimer = setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    const now = Date.now();
     document.querySelectorAll('img').forEach((img) => {
       const base = img.dataset.baseGifSrc || img.getAttribute('src') || '';
-      if (isGifUrl(base) && img.offsetParent !== null) {
-        restartGifLoop(img, base);
+      if (!isGifUrl(base)) return;
+      if (!isElementVisibleOnScreen(img)) return;
+
+      const startedAt = Number(img.dataset.gifStartedAt || 0);
+      if (!startedAt || now - startedAt >= 1800) {
+        restartGifLoop(img, base, true);
       }
     });
+  }, 1800);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    enforceInfiniteGifPlayback(document, true);
   }
 });
 
@@ -552,9 +431,9 @@ document.addEventListener('visibilitychange', () => {
       m.addedNodes.forEach((node) => {
         if (!node || node.nodeType !== 1) return;
         if (node.tagName === 'IMG') {
-          enforceInfiniteGifPlayback(node.parentNode || document);
+          enforceInfiniteGifPlayback(node.parentNode || document, true);
         } else {
-          enforceInfiniteGifPlayback(node);
+          enforceInfiniteGifPlayback(node, true);
         }
       });
     });
@@ -755,17 +634,14 @@ function applyRandomLoadingGifToImage(imgEl) {
   imgEl.dataset.looping = 'true';
   imgEl.dataset.retried = '';
   imgEl.dataset.fallbackIdx = '0';
+  imgEl.dataset.gifStartedAt = String(Date.now());
 
   const cachedObjUrl = objectUrlByAsset.get(chosenGif);
-  if (cachedObjUrl) {
-    imgEl.src = '';
-    void imgEl.offsetWidth;
-    imgEl.src = cachedObjUrl;
-  } else {
-    imgEl.src = '';
-    void imgEl.offsetWidth;
-    imgEl.src = chosenGif;
-    applyFastCachedSrcToImage(imgEl, chosenGif);
+  imgEl.src = '';
+  void imgEl.offsetWidth;
+  imgEl.src = cachedObjUrl || chosenGif;
+  if (!cachedObjUrl) {
+    applyFastCachedSrcToImage(imgEl, chosenGif, false);
   }
 }
 
@@ -776,6 +652,7 @@ function showActionLoadingOverlay() {
   startLoadingTextLoop();
   actionLoadingOverlay.classList.remove('hidden', 'is-fading-out');
   void actionLoadingOverlay.offsetWidth;
+  enforceInfiniteGifPlayback(actionLoadingOverlay, true);
 }
 
 function hideActionLoadingOverlay(onDone) {
@@ -905,7 +782,8 @@ function attachImageFallback(imgEl, fallbackText = '★') {
 }
 
 document.querySelectorAll('img').forEach((img) => attachImageFallback(img, '♡'));
-enforceInfiniteGifPlayback(document);
+enforceInfiniteGifPlayback(document, false);
+startContinuousGifLoopKeeper();
 primeMediaCacheAndDb();
 
 (function registerPwaServiceWorker() {
@@ -1425,7 +1303,7 @@ function showNextRewardUnlockedPopup() {
   rewardUnlockedTitle.textContent = `${nextReward.rewardTitle} 달성!`;
   rewardUnlockedGif.dataset.baseGifSrc = GIFT_UNLOCKED_GIF_SRC;
   rewardUnlockedGif.dataset.looping = 'true';
-  applyFastCachedSrcToImage(rewardUnlockedGif, GIFT_UNLOCKED_GIF_SRC);
+  rewardUnlockedGif.dataset.gifStartedAt = String(Date.now());
 
   if (activeModalType && activeModalType !== 'rewardUnlocked') {
     hideModalElementImmediate(activeModalType);
@@ -1437,6 +1315,7 @@ function showNextRewardUnlockedPopup() {
   rewardUnlockedModal.classList.remove('closing', 'hidden');
   rewardUnlockedModal.style.display = 'flex';
   void rewardUnlockedModal.offsetWidth;
+  restartGifLoop(rewardUnlockedGif, GIFT_UNLOCKED_GIF_SRC, true);
 }
 
 function closeRewardUnlockedPopup() {
@@ -1516,8 +1395,8 @@ function openModalWithAnimation(type) {
   target.classList.remove('closing', 'hidden');
   target.style.display = 'flex';
 
-  enforceInfiniteGifPlayback(target);
   void target.offsetWidth;
+  enforceInfiniteGifPlayback(target, true);
   window.history.pushState({ modal: type }, '', `#${type}`);
 }
 
@@ -1607,6 +1486,7 @@ function showRegisterScreenOnly() {
 
   void registerSection.offsetWidth;
   registerSection.classList.add('register-expand-in');
+  enforceInfiniteGifPlayback(registerSection, true);
   window.history.pushState({ authView: 'register' }, '', '#register');
 
   setTimeout(() => {
@@ -1625,6 +1505,7 @@ function runRegisterBackAnimation(onComplete) {
     authSection.classList.remove('hidden', 'screen-exit-down', 'screen-enter-up');
     void authSection.offsetWidth;
     authSection.classList.add('screen-enter-up');
+    enforceInfiniteGifPlayback(authSection, true);
     hideRegisterNotice();
     setTimeout(() => {
       authSection.classList.remove('screen-enter-up');
@@ -1696,7 +1577,7 @@ function transitionAfterDataReady(nextSectionEl, prepareDataFn, onFadeInComplete
 
   const revealWithFadeIn = () => {
     nextSectionEl.classList.remove('hidden', 'screen-fade-out', 'screen-slide-up-in');
-    enforceInfiniteGifPlayback(nextSectionEl);
+    enforceInfiniteGifPlayback(nextSectionEl, true);
     if (nextSectionEl === boardSection) {
       triggerBoardStaggerEntrance();
     } else {
@@ -1863,6 +1744,7 @@ function performLogoutToAuthScreen() {
       authSection.classList.remove('hidden');
       authSection.classList.remove('screen-exit-down');
       authSection.classList.add('screen-enter-up');
+      enforceInfiniteGifPlayback(authSection, true);
       setTimeout(() => {
         authSection.classList.remove('screen-enter-up');
       }, 340);
@@ -1870,6 +1752,7 @@ function performLogoutToAuthScreen() {
   } else {
     boardSection.classList.add('hidden');
     authSection.classList.remove('hidden');
+    enforceInfiniteGifPlayback(authSection, true);
   }
 
   showToast('로그아웃 하였습니다.', 3000);
@@ -1880,6 +1763,7 @@ async function restoreSessionOnBoot() {
   if (!saved) {
     restoringSection.classList.add('hidden');
     authSection.classList.remove('hidden');
+    enforceInfiniteGifPlayback(authSection, true);
     return;
   }
 
@@ -1888,6 +1772,7 @@ async function restoreSessionOnBoot() {
   registerSection.classList.add('hidden');
   restoringSection.classList.remove('hidden', 'screen-fade-out');
   restoringSection.classList.add('screen-fade-in');
+  enforceInfiniteGifPlayback(restoringSection, true);
 
   try {
     const data = await postApi({
@@ -2143,6 +2028,7 @@ registerForm.addEventListener('submit', async (e) => {
       hideActionLoadingOverlay(() => {
         registerSection.classList.add('hidden');
         authSection.classList.remove('hidden');
+        enforceInfiniteGifPlayback(authSection, true);
         showNotice(data.message, true);
         showToast(data.message, 3000);
       });
@@ -2323,6 +2209,7 @@ async function refreshMyBoard() {
       registerSection.classList.add('hidden');
       boardSection.classList.add('hidden');
       authSection.classList.remove('hidden');
+      enforceInfiniteGifPlayback(authSection, true);
       hideToastImmediately();
       hideActionLoadingOverlay(() => {
         if (data.message) showToast(data.message, 3000);
@@ -2366,9 +2253,10 @@ function createStickerImage(altText = '스티커', fallbackText = '★', slotNum
   const img = document.createElement('img');
   img.src = objectUrlByAsset.get(assetSrc) || assetSrc;
   img.alt = altText;
+  img.dataset.gifStartedAt = String(Date.now());
   attachImageFallback(img, fallbackText);
   if (!objectUrlByAsset.has(assetSrc)) {
-    applyFastCachedSrcToImage(img, assetSrc);
+    applyFastCachedSrcToImage(img, assetSrc, false);
   }
   return img;
 }
@@ -2467,6 +2355,11 @@ function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
       }
 
       slot.className = `sticker-slot ${isStamped ? 'stamped' : ''} ${isMilestoneEnd ? 'milestone-end' : ''} ${popClass}`;
+      if (isMilestoneEnd) {
+        slot.style.background = 'linear-gradient(145deg, #ffeaf2 0%, #ffd8e8 100%)';
+        slot.style.backgroundColor = '#ffe2ee';
+        slot.style.borderColor = 'rgba(244, 143, 177, 0.55)';
+      }
       if (isStamped) {
         slot.appendChild(createStickerImage('스티커', '★', num));
       } else if (isPopBurstSlot) {
@@ -2491,7 +2384,7 @@ function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
     stickerRowsContainer.appendChild(rowBlock);
   }
 
-  enforceInfiniteGifPlayback(stickerRowsContainer);
+  enforceInfiniteGifPlayback(stickerRowsContainer, false);
 
   hasRenderedBoardOnce = true;
   lastRenderedStickerCount = count;
@@ -2545,7 +2438,7 @@ function openRewardPopup(shouldOpenModal = true) {
     });
   }
 
-  enforceInfiniteGifPlayback(modalRewardList);
+  enforceInfiniteGifPlayback(modalRewardList, shouldOpenModal);
 
   if (shouldOpenModal) {
     openModalWithAnimation('reward');
