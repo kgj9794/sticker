@@ -1053,6 +1053,14 @@ input:focus {
   border: 1.5px solid var(--pink-main);
   border-radius: 12px;
   padding: 8px 6px;
+  transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+/* 달성 완료 시 N개 상품 블록 전체를 핑크색으로 물들임 */
+.sticker-row-block.is-achieved {
+  background: linear-gradient(135deg, #FFE4EE 0%, #FFC7DC 100%);
+  border: 2px solid var(--pink-deep);
+  box-shadow: 0 3px 0 rgba(244, 114, 155, 0.45);
 }
 
 .row-header-bar {
@@ -1080,23 +1088,17 @@ input:focus {
   flex-shrink: 0;
 }
 
-.row-status-pill {
-  border-radius: 999px;
-  padding: 2px 7px;
-  font-size: 0.7rem;
-  font-weight: 700;
+.row-completed-badge {
+  font-family: 'Jua', sans-serif;
+  background: var(--pink-deep);
+  color: var(--white);
   border: 1.5px solid var(--outline-brown);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.74rem;
+  line-height: 1.2;
   flex-shrink: 0;
-}
-
-.row-status-pill.owned {
-  background: #E3F6FC;
-  color: #165B88;
-}
-
-.row-status-pill.used {
-  background: #E8F8EE;
-  color: #16794C;
+  box-shadow: 0 1px 0 var(--outline-brown);
 }
 
 .row-reward-preview {
@@ -1105,6 +1107,10 @@ input:focus {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.sticker-row-block.is-achieved .row-reward-preview {
+  color: var(--outline-brown);
 }
 
 .ten-grid {
@@ -1129,6 +1135,10 @@ input:focus {
   color: var(--pink-main);
   font-size: clamp(0.65rem, 2.5vw, 0.95rem);
   line-height: 1;
+}
+
+.sticker-row-block.is-achieved .sticker-slot {
+  background: rgba(255, 255, 255, 0.72);
 }
 
 .sticker-slot.milestone-end {
@@ -1385,6 +1395,60 @@ input:focus {
   box-shadow: 0 8px 0 var(--outline-brown);
 }
 
+/* 상품 달성 축하 팝업 */
+.reward-unlocked-card {
+  max-width: 350px;
+}
+
+.reward-unlocked-body {
+  padding: 24px 20px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.reward-unlocked-circle {
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  background: var(--pink-bg);
+  border: 3px solid var(--outline-brown);
+  box-shadow: 0 4px 0 var(--pink-main);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.reward-unlocked-gif {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 50%;
+}
+
+.reward-unlocked-title {
+  font-size: 1.45rem;
+  line-height: 1.3;
+  color: var(--outline-brown);
+  word-break: keep-all;
+}
+
+.reward-unlocked-desc {
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.reward-unlocked-btn {
+  margin-top: 4px;
+}
+
 .confirm-modal-card {
   max-width: 360px;
 }
@@ -1490,6 +1554,16 @@ input:focus {
   gap: 8px;
 }
 
+.modal-reward-empty {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  padding: 20px 10px;
+  background: var(--pink-bg);
+  border: 1.5px dashed var(--pink-main);
+  border-radius: 14px;
+}
+
 .modal-reward-row {
   display: flex;
   justify-content: space-between;
@@ -1497,13 +1571,8 @@ input:focus {
   gap: 8px;
   padding: 11px 12px;
   border-radius: 14px;
-  border: 2px solid var(--pink-main);
-  background: var(--pink-bg);
-}
-
-.modal-reward-row.reached {
-  background: #E8F8FE;
-  border-color: var(--outline-brown);
+  border: 2px solid var(--pink-deep);
+  background: #FFE8F0;
 }
 
 .modal-reward-row.used {
@@ -1548,46 +1617,18 @@ input:focus {
 .modal-reward-badge {
   font-size: 0.76rem;
   font-weight: 700;
-  color: var(--text-muted);
+  color: #1D6FA5;
   white-space: nowrap;
   padding: 3px 8px;
   border-radius: 999px;
-  background: var(--white);
-  border: 1.5px solid var(--pink-main);
-}
-
-.modal-reward-row.reached .modal-reward-badge {
-  color: #1D6FA5;
   background: #E3F6FC;
-  border-color: var(--outline-brown);
+  border: 1.5px solid var(--outline-brown);
 }
 
 .modal-reward-row.used .modal-reward-badge {
   color: #16794C;
   background: #E8F8EE;
   border-color: #16794C;
-}
-
-.btn-use-reward {
-  border: 2px solid var(--outline-brown);
-  background: var(--pink-main);
-  color: var(--outline-brown);
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 0.76rem;
-  cursor: pointer;
-  box-shadow: 0 2px 0 var(--outline-brown);
-  white-space: nowrap;
-}
-
-.btn-use-reward:active {
-  transform: translateY(1px);
-  box-shadow: 0 1px 0 var(--outline-brown);
-}
-
-.btn-use-reward:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
 }
 
 /* 아래에서 위로 올라오는 등장 & 아래로 내려가는 퇴장 토스트 알림 */
