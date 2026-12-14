@@ -2159,7 +2159,7 @@ async function refreshMyBoard() {
       const nextLogs = data.logs || [];
 
       const diff = nextCount - prevCount;
-      let diffLabel = '(변화 없음)';
+      let diffLabel = '(스티커 변화 없음)';
       if (diff > 0) {
         diffLabel = `(+${diff} 획득)`;
       } else if (diff < 0) {
