@@ -25,6 +25,8 @@ const LOADING_TEXT_FRAMES = ['loading.', 'loading..', 'loading...'];
 const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/;
 const LOGOUT_TAP_WINDOW_MS = 5000;
 const LOGOUT_TAP_REQUIRED_COUNT = 10;
+const STICKER_CHANGE_VIBRATE_PATTERN = [80, 50, 120];
+const REWARD_UNLOCKED_VIBRATE_PATTERN = [70, 55, 70];
 
 const actionLoadingOverlay = document.getElementById('actionLoadingOverlay');
 const actionLoadingGif = document.getElementById('actionLoadingGif');
@@ -889,13 +891,22 @@ bindModalDragGuard(rewardModal);
 bindModalDragGuard(logsModal);
 bindModalDragGuard(logoutModal);
 
-function savePersistentSession(session) {
+function savePersistentSession(session, stickersCount = null) {
   try {
+    const existing = loadPersistentSession();
+    const resolvedStickers =
+      stickersCount !== null && stickersCount !== undefined
+        ? Math.max(0, Number(stickersCount) || 0)
+        : (existing && existing.lastKnownStickers !== null && existing.lastKnownStickers !== undefined
+            ? existing.lastKnownStickers
+            : null);
+
     localStorage.setItem(
       STUDENT_SESSION_STORAGE_KEY,
       JSON.stringify({
         username: session.username,
-        password: session.password
+        password: session.password,
+        lastKnownStickers: resolvedStickers
       })
     );
   } catch (e) {
@@ -909,9 +920,14 @@ function loadPersistentSession() {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && parsed.username && parsed.password) {
+      const hasKnown =
+        parsed.lastKnownStickers !== undefined &&
+        parsed.lastKnownStickers !== null &&
+        Number.isFinite(Number(parsed.lastKnownStickers));
       return {
         username: String(parsed.username),
-        password: String(parsed.password)
+        password: String(parsed.password),
+        lastKnownStickers: hasKnown ? Math.max(0, Number(parsed.lastKnownStickers)) : null
       };
     }
   } catch (e) {
@@ -1378,6 +1394,7 @@ function showNextRewardUnlockedPopup() {
   rewardUnlockedModal.style.display = 'flex';
   void rewardUnlockedModal.offsetWidth;
   restartGifLoop(rewardUnlockedGif, GIFT_UNLOCKED_GIF_SRC, true);
+  vibrateDevice(REWARD_UNLOCKED_VIBRATE_PATTERN);
 }
 
 function closeRewardUnlockedPopup() {
@@ -1676,7 +1693,8 @@ function enterBoardView(session, data, options = {}) {
     animateSlideUp = false,
     fadeInFromRestoring = false,
     isFreshLogin = false,
-    pendingUnlockRewards = []
+    pendingUnlockRewards = [],
+    vibrateOnStickerChange = false
   } = options;
 
   if (isFreshLogin) {
@@ -1686,14 +1704,15 @@ function enterBoardView(session, data, options = {}) {
     rewardUnlockQueue = [];
   }
 
+  const nextStickers = Math.max(0, Number(data.student && data.student.stickers) || 0);
   logoutTapTimestamps = [];
   lastLogoutTriggerAt = 0;
   currentSession = session;
-  savePersistentSession(session);
+  savePersistentSession(session, nextStickers);
   lastRefreshedAt = formatNowKorean();
   currentState = {
     student: data.student || { name: '', username: session.username, stickers: 0, updatedAt: '' },
-    stickers: Number(data.student && data.student.stickers) || 0,
+    stickers: nextStickers,
     goalCount: Number(data.goalCount) || 30,
     rewards: data.rewards || {},
     rewardClaims: normalizeRewardClaimsMap(data.rewardClaims),
@@ -1712,6 +1731,9 @@ function enterBoardView(session, data, options = {}) {
     updateAllRewardPreviewsMarquee();
     if (showWelcomeToast && data.student && data.student.name) {
       showToast(`${data.student.name} 학생 환영합니다!`, 3000);
+    }
+    if (vibrateOnStickerChange) {
+      vibrateDevice(STICKER_CHANGE_VIBRATE_PATTERN);
     }
     if (Array.isArray(pendingUnlockRewards) && pendingUnlockRewards.length > 0) {
       enqueueRewardUnlockedPopups(pendingUnlockRewards);
@@ -1851,6 +1873,8 @@ async function restoreSessionOnBoot() {
 
     if (data.status === 'success') {
       const restoredCount = Math.max(0, Number(data.student && data.student.stickers) || 0);
+      const hasPrevCount = saved.lastKnownStickers !== null && saved.lastKnownStickers !== undefined;
+      const stickerChangedOnReload = hasPrevCount && saved.lastKnownStickers !== restoredCount;
       const unshownRewards = findUnshownAchievedRewards(
         restoredCount,
         data.rewards || {},
@@ -1862,7 +1886,8 @@ async function restoreSessionOnBoot() {
         animateSlideUp: false,
         fadeInFromRestoring: true,
         isFreshLogin: true,
-        pendingUnlockRewards: unshownRewards
+        pendingUnlockRewards: unshownRewards,
+        vibrateOnStickerChange: stickerChangedOnReload
       });
     } else {
       clearPersistentSession();
@@ -2258,6 +2283,7 @@ async function refreshMyBoard() {
         rewardClaims: nextRewardClaims,
         logs: nextLogs
       };
+      savePersistentSession(currentSession, nextCount);
 
       renderBoard(
         currentState.student,
@@ -2268,7 +2294,7 @@ async function refreshMyBoard() {
       );
 
       if (diff !== 0) {
-        vibrateDevice([80, 50, 120]);
+        vibrateDevice(STICKER_CHANGE_VIBRATE_PATTERN);
       }
 
       hideActionLoadingOverlay(() => {
