@@ -16,14 +16,23 @@
       <img src="mymelody.png" alt="마이멜로디" class="login-char" onerror="this.style.display='none'" />
       <span class="ribbon-badge">TEACHER ONLY</span>
       <h1>선생님 관리 페이지</h1>
-      <p>10·20·30개 상품 설정, 학생 승인 및 스티커 지급을 관리합니다.</p>
+      <p>스티커 상품, TIP, 학생 관리 및 초기화 기능을 운영합니다.</p>
       <form id="loginForm">
-        <input type="password" id="passwordInput" placeholder="관리자 비밀번호 (초기: 1234)" required />
+        <input type="password" id="passwordInput" placeholder="관리자 비밀번호 (초기: 1234)" autocomplete="off" required />
         <button type="submit" class="btn-primary">관리자 접속</button>
       </form>
-      <a href="index.html" class="back-link">학생 화면으로 이동</a>
     </div>
   </section>
+
+  <!-- 로그인 및 저장/반영 시 표시되는 로딩 화면 -->
+  <div id="loadingOverlay" class="loading-overlay hidden" role="status" aria-live="polite" aria-label="데이터 불러오는 중">
+    <div class="loading-box">
+      <div class="loading-circle">
+        <img id="loadingRandomImg" src="loading1.gif" alt="로딩 중" onerror="this.style.display='none'" />
+      </div>
+      <p id="loadingDotsText" class="loading-text">loading.</p>
+    </div>
+  </div>
 
   <div id="dashboardSection" class="dashboard hidden">
     <header class="admin-header">
@@ -36,52 +45,191 @@
           </div>
         </div>
         <div class="header-actions">
-          <button type="button" id="reloadAdminBtn" class="btn-outline">새로고침</button>
-          <a href="index.html" class="btn-outline">학생 화면</a>
           <button type="button" id="logoutBtn" class="btn-outline soft">로그아웃</button>
         </div>
       </div>
     </header>
 
     <main class="admin-container">
-      <!-- 마지막 새로고침 시각 바 -->
       <div class="refresh-status-bar">
-        <span id="adminLastRefreshed">마지막 새로고침: -</span>
+        <span id="adminLastRefreshed">마지막 업데이트: -</span>
       </div>
 
-      <!-- 목표 스티커 개수 설정 -->
-      <section class="panel-card">
-        <h2>목표 스티커 개수 설정</h2>
-        <form id="goalForm" class="inline-form">
-          <input type="number" id="goalInput" min="10" max="100" step="10" value="30" required />
-          <button type="submit" class="btn-ribbon">저장</button>
-        </form>
-      </section>
-
-      <!-- 10, 20, 30개... 마일스톤별 상품 정하기 -->
-      <section class="panel-card">
-        <h2>10·20·30개 단위 상품 정하기</h2>
-        <p class="helper-text">스티커 10개, 20개, 30개에 도달할 때 받을 상품을 각각 지정하세요.</p>
-        <form id="rewardsForm" class="rewards-form">
-          <div id="rewardInputsContainer" class="reward-inputs-list"></div>
-          <button type="submit" class="btn-primary">상품 설정 저장</button>
-        </form>
-      </section>
-
-      <!-- 학생 계정 승인 대기 -->
-      <section class="panel-card">
-        <h2>계정 승인 대기 <span id="pendingCount" class="count-pill">0</span></h2>
-        <div id="pendingList" class="card-list"></div>
-      </section>
-
-      <!-- 승인된 학생 스티커 지급/차감 -->
-      <section class="panel-card">
-        <h2>승인된 학생 목록 <span id="approvedCount" class="count-pill">0</span></h2>
-        <div class="reason-box">
-          <label for="globalReason">칭찬 사유</label>
-          <input type="text" id="globalReason" placeholder="예: 발표를 잘했어요 / 과제 제출" value="참 잘했어요" />
+      <!-- 최초 진입 시 보이는 4가지 카테고리 메뉴바 -->
+      <section id="categoryHubSection" class="category-menubar-wrap" aria-label="관리자 카테고리 메뉴바">
+        <div class="menubar-heading">
+          <h2>관리할 카테고리를 선택하세요</h2>
+          <p>메뉴를 클릭하면 해당 관리 화면으로 이동합니다.</p>
         </div>
-        <div id="approvedList" class="card-list"></div>
+
+        <nav class="category-menubar" aria-label="주요 관리 메뉴">
+          <button type="button" class="hub-card menu-item" data-category="rewards">
+            <span class="hub-step menu-num">01</span>
+            <span class="menu-text-group">
+              <strong class="hub-title menu-label">스티커 상품 관련</strong>
+              <span class="hub-desc menu-sub">목표 개수 및 개수별 상품</span>
+            </span>
+            <span class="menu-arrow" aria-hidden="true">›</span>
+          </button>
+
+          <button type="button" class="hub-card menu-item" data-category="tips">
+            <span class="hub-step menu-num">02</span>
+            <span class="menu-text-group">
+              <strong class="hub-title menu-label">스티커 TIP! 관련</strong>
+              <span class="hub-desc menu-sub">획득·회수 기준 추가/수정/삭제</span>
+            </span>
+            <span class="menu-arrow" aria-hidden="true">›</span>
+          </button>
+
+          <button type="button" class="hub-card menu-item" data-category="students">
+            <span class="hub-step menu-num">03</span>
+            <span class="menu-text-group">
+              <strong class="hub-title menu-label">학생 관련</strong>
+              <span class="hub-desc menu-sub">승인·스티커 증감·상품 사용/미사용</span>
+            </span>
+            <span class="menu-arrow" aria-hidden="true">›</span>
+          </button>
+
+          <button type="button" class="hub-card hub-card-danger menu-item menu-item-danger" data-category="danger">
+            <span class="hub-step hub-step-danger menu-num">04</span>
+            <span class="menu-text-group">
+              <strong class="hub-title hub-title-danger menu-label">Danger Zone</strong>
+              <span class="hub-desc menu-sub">개별 및 전체 학생·상품 삭제</span>
+            </span>
+            <span class="menu-arrow" aria-hidden="true">›</span>
+          </button>
+        </nav>
+      </section>
+
+      <!-- 선택된 카테고리 상세 화면 래퍼 -->
+      <section id="categoryDetailWrapper" class="category-detail-wrapper hidden">
+        <div class="detail-top-nav">
+          <button type="button" id="backToCategoriesBtn" class="btn-outline">← 카테고리 메뉴로</button>
+          <div class="quick-switch-pills" role="tablist" aria-label="카테고리 빠른 전환">
+            <button type="button" class="quick-pill" data-category="rewards">스티커 상품 관련</button>
+            <button type="button" class="quick-pill" data-category="tips">스티커 TIP! 관련</button>
+            <button type="button" class="quick-pill" data-category="students">학생 관련</button>
+            <button type="button" class="quick-pill quick-pill-danger" data-category="danger">Danger Zone</button>
+          </div>
+        </div>
+
+        <!-- 1. 스티커 상품 관련 -->
+        <div id="panel-rewards" class="category-panel hidden">
+          <div class="category-header">
+            <span class="category-step">01</span>
+            <div>
+              <h2 class="category-title">스티커 상품 관련</h2>
+              <p class="category-desc">목표 스티커 개수와 10개 단위 마일스톤별 보상 상품을 설정합니다.</p>
+            </div>
+          </div>
+
+          <div class="grid-16-9-2col">
+            <div class="panel-card">
+              <h3>목표 스티커 개수 설정</h3>
+              <p class="helper-text">10개 단위로 최소 10개부터 최대 100개까지 설정할 수 있습니다.</p>
+              <form id="goalForm" class="inline-form">
+                <input type="number" id="goalInput" min="10" max="100" step="10" value="30" required />
+                <button type="submit" class="btn-ribbon">목표 저장</button>
+              </form>
+            </div>
+
+            <div class="panel-card">
+              <h3>개수별 보상 상품 설정</h3>
+              <p class="helper-text">각 달성 구간에 지급할 상품을 입력하고 저장하세요.</p>
+              <form id="rewardsForm" class="rewards-form">
+                <div id="rewardInputsContainer" class="reward-inputs-list"></div>
+                <button type="submit" class="btn-primary">상품 설정 저장</button>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. 스티커 TIP! 관련 -->
+        <div id="panel-tips" class="category-panel hidden">
+          <div class="category-header">
+            <span class="category-step">02</span>
+            <div>
+              <h2 class="category-title">스티커 TIP! 관련</h2>
+              <p class="category-desc">학생 화면에 안내되는 스티커 획득·회수 기준 항목을 추가, 수정, 삭제합니다.</p>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="card-top-bar">
+              <h3>TIP 항목 관리 <span id="tipsCount" class="count-pill">0</span></h3>
+              <button type="button" id="saveTipsBtn" class="btn-primary btn-sm">TIP 변경사항 저장</button>
+            </div>
+
+            <form id="addTipForm" class="tip-add-form">
+              <input type="text" id="newTipText" placeholder="새 TIP 내용 입력 (예: 발표 참여도가 높을 때)" required />
+              <input type="text" id="newTipDelta" class="delta-input" placeholder="+1 또는 -1" value="+1" required />
+              <button type="submit" class="btn-ribbon">추가</button>
+            </form>
+
+            <div id="tipsList" class="card-list"></div>
+          </div>
+        </div>
+
+        <!-- 3. 학생 관련 -->
+        <div id="panel-students" class="category-panel hidden">
+          <div class="category-header">
+            <span class="category-step">03</span>
+            <div>
+              <h2 class="category-title">학생 관련</h2>
+              <p class="category-desc">계정 승인 대기 처리, 스티커 추가/회수, 보유 상품 사용 및 미사용 복구를 관리합니다.</p>
+            </div>
+          </div>
+
+          <div class="grid-16-9-students">
+            <div class="panel-card">
+              <h3>계정 승인 대기 <span id="pendingCount" class="count-pill">0</span></h3>
+              <p class="helper-text">학생이 신청한 계정을 승인하거나 거절합니다.</p>
+              <div id="pendingList" class="card-list"></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="student-toolbar">
+                <div>
+                  <h3>승인된 학생 목록 <span id="approvedCount" class="count-pill">0</span></h3>
+                  <p class="helper-text">스티커 수량 조정 및 달성 상품 사용/미사용 상태를 변경할 수 있습니다.</p>
+                </div>
+                <div class="reason-inline-box">
+                  <label for="globalReason">칭찬/회수 사유</label>
+                  <input type="text" id="globalReason" placeholder="예: 발표 잘함 / 과제 미제출" value="참 잘했어요" />
+                </div>
+              </div>
+              <div id="approvedList" class="card-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Danger Zone -->
+        <div id="panel-danger" class="category-panel hidden">
+          <div class="category-header danger-header">
+            <span class="category-step danger-step">04</span>
+            <div>
+              <h2 class="category-title danger-title">Danger Zone</h2>
+              <p class="category-desc">삭제된 학생의 스티커, 달성 및 보유 상품, 기록 데이터는 복구할 수 없습니다.</p>
+            </div>
+          </div>
+
+          <div class="grid-16-9-2col">
+            <div class="panel-card danger-card">
+              <h3>개별 학생 완전 삭제</h3>
+              <p class="helper-text">선택한 학생과 해당 학생의 보유/사용 상품 및 스티커 내역을 삭제합니다.</p>
+              <div id="dangerStudentList" class="card-list"></div>
+            </div>
+
+            <div class="panel-card danger-card">
+              <h3>모든 학생 일괄 삭제</h3>
+              <p class="helper-text">등록된 모든 학생 계정과 보유/사용 상품, 스티커 기록을 한 번에 삭제합니다.</p>
+              <div class="danger-all-box">
+                <p class="danger-warning-text">전체 삭제 실행 시 모든 학생의 스티커와 상품이 즉시 초기화됩니다.</p>
+                <button type="button" id="deleteAllStudentsBtn" class="btn-danger-solid">모든 학생 및 상품 삭제</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
     </main>
   </div>
