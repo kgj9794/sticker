@@ -14,7 +14,7 @@
   <section id="loginSection" class="login-wrap">
     <div class="login-card">
       <img src="mymelody.png" alt="마이멜로디" class="login-char" onerror="this.style.display='none'" />
-      <span class="ribbon-badge">TEACHER ONLY</span>
+      <span class="ribbon-badge">MY MELODY · TEACHER</span>
       <h1>선생님 관리 페이지</h1>
       <p>스티커 상품, TIP, 학생 관리 및 초기화 기능을 운영합니다.</p>
       <form id="loginForm">
@@ -38,10 +38,11 @@
     <header class="admin-header">
       <div class="header-inner">
         <div class="header-left">
+          <img src="main.gif" alt="메인 애니메이션" class="header-main-gif" onerror="this.style.display='none'" />
           <img src="mymelody.png" alt="" class="header-char" onerror="this.style.display='none'" />
           <div>
             <h1>칭찬 스티커 관리자</h1>
-            <span class="session-note">15분간 미동작 시 자동 로그아웃됩니다.</span>
+            <span id="sessionCountdownText" class="session-note">60분 0초 뒤 로그아웃 됩니다.</span>
           </div>
         </div>
         <div class="header-actions">
@@ -52,14 +53,36 @@
 
     <main class="admin-container">
       <div class="refresh-status-bar">
+        <span class="melody-tag">🎀 Suah’s Class</span>
         <span id="adminLastRefreshed">마지막 업데이트: -</span>
       </div>
 
       <!-- 최초 진입 시 보이는 4가지 카테고리 메뉴바 -->
       <section id="categoryHubSection" class="category-menubar-wrap" aria-label="관리자 카테고리 메뉴바">
-        <div class="menubar-heading">
-          <h2>관리할 카테고리를 선택하세요</h2>
-          <p>메뉴를 클릭하면 해당 관리 화면으로 이동합니다.</p>
+        <div class="menubar-hero">
+          <div class="menubar-heading">
+            <span class="mini-ribbon">MAIN MENU</span>
+            <h2>관리할 카테고리를 선택하세요</h2>
+            <p>원하는 메뉴를 선택하면 해당 관리 화면으로 바로 이동합니다.</p>
+          </div>
+          <div class="hub-summary-strip" aria-label="현재 요약 현황">
+            <div class="summary-chip">
+              <span class="summary-label">승인 대기</span>
+              <strong id="hubPendingSummary" class="summary-val">0명</strong>
+            </div>
+            <div class="summary-chip">
+              <span class="summary-label">승인 학생</span>
+              <strong id="hubApprovedSummary" class="summary-val">0명</strong>
+            </div>
+            <div class="summary-chip">
+              <span class="summary-label">TIP 항목</span>
+              <strong id="hubTipsSummary" class="summary-val">0개</strong>
+            </div>
+            <div class="summary-chip ribbon-accent">
+              <span class="summary-label">목표 스티커</span>
+              <strong id="hubGoalSummary" class="summary-val">30개</strong>
+            </div>
+          </div>
         </div>
 
         <nav class="category-menubar" aria-label="주요 관리 메뉴">
@@ -104,7 +127,6 @@
       <!-- 선택된 카테고리 상세 화면 래퍼 -->
       <section id="categoryDetailWrapper" class="category-detail-wrapper hidden">
         <div class="detail-top-nav">
-          <button type="button" id="backToCategoriesBtn" class="btn-outline">← 카테고리 메뉴로</button>
           <div class="quick-switch-pills" role="tablist" aria-label="카테고리 빠른 전환">
             <button type="button" class="quick-pill" data-category="rewards">스티커 상품 관련</button>
             <button type="button" class="quick-pill" data-category="tips">스티커 TIP! 관련</button>
@@ -113,13 +135,17 @@
           </div>
         </div>
 
+        <button type="button" id="backToCategoriesBtn" class="btn-outline back-nav-btn" aria-label="이전 메뉴로 뒤로가기">&lt;</button>
+
         <!-- 1. 스티커 상품 관련 -->
         <div id="panel-rewards" class="category-panel hidden">
-          <div class="category-header">
-            <span class="category-step">01</span>
-            <div>
-              <h2 class="category-title">스티커 상품 관련</h2>
-              <p class="category-desc">목표 스티커 개수와 10개 단위 마일스톤별 보상 상품을 설정합니다.</p>
+          <div class="category-header-row">
+            <div class="category-header">
+              <span class="category-step">01</span>
+              <div>
+                <h2 class="category-title">스티커 상품 관련</h2>
+                <p class="category-desc">목표 스티커 개수와 10개 단위 마일스톤별 보상 상품을 설정합니다.</p>
+              </div>
             </div>
           </div>
 
@@ -146,11 +172,13 @@
 
         <!-- 2. 스티커 TIP! 관련 -->
         <div id="panel-tips" class="category-panel hidden">
-          <div class="category-header">
-            <span class="category-step">02</span>
-            <div>
-              <h2 class="category-title">스티커 TIP! 관련</h2>
-              <p class="category-desc">학생 화면에 안내되는 스티커 획득·회수 기준 항목을 추가, 수정, 삭제합니다.</p>
+          <div class="category-header-row">
+            <div class="category-header">
+              <span class="category-step">02</span>
+              <div>
+                <h2 class="category-title">스티커 TIP! 관련</h2>
+                <p class="category-desc">학생 화면에 안내되는 스티커 획득·회수 기준 항목을 추가, 수정, 삭제합니다.</p>
+              </div>
             </div>
           </div>
 
@@ -172,11 +200,13 @@
 
         <!-- 3. 학생 관련 -->
         <div id="panel-students" class="category-panel hidden">
-          <div class="category-header">
-            <span class="category-step">03</span>
-            <div>
-              <h2 class="category-title">학생 관련</h2>
-              <p class="category-desc">계정 승인 대기 처리, 스티커 추가/회수, 보유 상품 사용 및 미사용 복구를 관리합니다.</p>
+          <div class="category-header-row">
+            <div class="category-header">
+              <span class="category-step">03</span>
+              <div>
+                <h2 class="category-title">학생 관련</h2>
+                <p class="category-desc">계정 승인 대기 처리, 스티커 추가/회수, 보유 상품 사용 및 미사용 복구를 관리합니다.</p>
+              </div>
             </div>
           </div>
 
@@ -205,11 +235,13 @@
 
         <!-- 4. Danger Zone -->
         <div id="panel-danger" class="category-panel hidden">
-          <div class="category-header danger-header">
-            <span class="category-step danger-step">04</span>
-            <div>
-              <h2 class="category-title danger-title">Danger Zone</h2>
-              <p class="category-desc">삭제된 학생의 스티커, 달성 및 보유 상품, 기록 데이터는 복구할 수 없습니다.</p>
+          <div class="category-header-row">
+            <div class="category-header danger-header">
+              <span class="category-step danger-step">04</span>
+              <div>
+                <h2 class="category-title danger-title">Danger Zone</h2>
+                <p class="category-desc">삭제된 학생의 스티커, 달성 및 보유 상품, 기록 데이터는 복구할 수 없습니다.</p>
+              </div>
             </div>
           </div>
 
