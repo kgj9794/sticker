@@ -1429,7 +1429,7 @@ function showNextRewardUnlockedPopup() {
 
   persistRewardPopupShownToDb(nextReward.milestone);
 
-  rewardUnlockedTitle.textContent = `${nextReward.rewardTitle} 달성!`;
+  rewardUnlockedTitle.textContent = `${nextReward.rewardTitle} 회득!`;
   rewardUnlockedGif.dataset.baseGifSrc = GIFT_UNLOCKED_GIF_SRC;
   rewardUnlockedGif.dataset.looping = 'true';
   rewardUnlockedGif.dataset.gifStartedAt = String(Date.now());
