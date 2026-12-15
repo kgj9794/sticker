@@ -179,6 +179,7 @@
       <section id="stickerBoardCard" class="board-card">
         <div class="section-header">
           <span class="ribbon-badge small">STICKER BOARD</span>
+          <button type="button" id="stickerTipBtn" class="tip-badge-btn" aria-label="스티커 획득 및 회수 TIP 보기">TIP!</button>
         </div>
 
         <div id="stickerRowsContainer" class="sticker-rows-container"></div>
@@ -190,6 +191,25 @@
         <span class="updated-at" id="updatedAtText"></span>
       </footer>
     </main>
+  </div>
+
+  <!-- 스티커 획득 및 회수 TIP 팝업 -->
+  <div id="stickerTipModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stickerTipModalTitle">
+    <div class="modal-card">
+      <header class="modal-header-fixed">
+        <div class="modal-top">
+          <div class="modal-title-wrap">
+            <span class="modal-gift-icon" aria-hidden="true">💡</span>
+            <h3 id="stickerTipModalTitle">스티커 모으기 TIP!</h3>
+          </div>
+          <button type="button" id="closeStickerTipModalBtn" class="modal-close" aria-label="팝업 닫기">&times;</button>
+        </div>
+        <p class="modal-desc">스티커를 잘 모을 수 있는 기준을 확인해보세요.</p>
+      </header>
+      <div class="modal-body">
+        <ul id="stickerTipList" class="tip-list"></ul>
+      </div>
+    </div>
   </div>
 
   <!-- 상품 달성 축하 팝업 -->
