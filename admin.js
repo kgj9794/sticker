@@ -1,33 +1,135 @@
 // ★ 배포한 Google Apps Script 웹 앱 URL을 입력하세요.
 const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxP3PiboebyqRklmB47mRBmz6iDHx_MznplEakZybpEjY-AX6ZedthyU2Bsah4lOr-ATg/exec';
+const API_TIMEOUT_MS = 20000;
 
 let adminPassword = '';
+let activeCategory = null; // null이면 4개 카테고리 선택 화면 표시
 let pendingStudents = [];
 let approvedStudents = [];
+let stickerTips = [];
 let goalCount = 30;
 let rewards = {};
 let lastAdminRefreshedAt = '';
 let inactivityTimer = null;
 const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
 
+const LOADING_GIFS = [
+  'loading1.gif',
+  'loading2.gif',
+  'loading3.gif',
+  'loading4.gif',
+  'loading5.gif'
+];
+const LOADING_DOT_FRAMES = ['loading.', 'loading..', 'loading…'];
+const LOGIN_DOT_FRAMES = ['로그인 중.', '로그인 중..', '로그인 중…'];
+let loadingDotsTimer = null;
+let loginDotsTimer = null;
+
 const loginSection = document.getElementById('loginSection');
+const loadingOverlay = document.getElementById('loadingOverlay');
+const loadingRandomImg = document.getElementById('loadingRandomImg');
+const loadingDotsText = document.getElementById('loadingDotsText');
 const dashboardSection = document.getElementById('dashboardSection');
 const loginForm = document.getElementById('loginForm');
 const passwordInput = document.getElementById('passwordInput');
+const loginSubmitBtn = loginForm ? loginForm.querySelector('button[type="submit"]') : null;
 const logoutBtn = document.getElementById('logoutBtn');
-const reloadAdminBtn = document.getElementById('reloadAdminBtn');
+
+const categoryHubSection = document.getElementById('categoryHubSection');
+const categoryDetailWrapper = document.getElementById('categoryDetailWrapper');
+const backToCategoriesBtn = document.getElementById('backToCategoriesBtn');
+const hubCards = document.querySelectorAll('.hub-card[data-category]');
+const quickPills = document.querySelectorAll('.quick-pill[data-category]');
+const categoryPanels = {
+  rewards: document.getElementById('panel-rewards'),
+  tips: document.getElementById('panel-tips'),
+  students: document.getElementById('panel-students'),
+  danger: document.getElementById('panel-danger')
+};
 
 const adminLastRefreshed = document.getElementById('adminLastRefreshed');
 const goalForm = document.getElementById('goalForm');
 const goalInput = document.getElementById('goalInput');
 const rewardsForm = document.getElementById('rewardsForm');
 const rewardInputsContainer = document.getElementById('rewardInputsContainer');
+
+const tipsCount = document.getElementById('tipsCount');
+const saveTipsBtn = document.getElementById('saveTipsBtn');
+const addTipForm = document.getElementById('addTipForm');
+const newTipText = document.getElementById('newTipText');
+const newTipDelta = document.getElementById('newTipDelta');
+const tipsList = document.getElementById('tipsList');
+
 const globalReason = document.getElementById('globalReason');
 const pendingCount = document.getElementById('pendingCount');
 const approvedCount = document.getElementById('approvedCount');
 const pendingList = document.getElementById('pendingList');
 const approvedList = document.getElementById('approvedList');
+
+const dangerStudentList = document.getElementById('dangerStudentList');
+const deleteAllStudentsBtn = document.getElementById('deleteAllStudentsBtn');
+
 const toast = document.getElementById('toast');
+
+function setLoginSubmitting(isSubmitting) {
+  if (!loginSubmitBtn) return;
+  if (!loginSubmitBtn.dataset.defaultText) {
+    loginSubmitBtn.dataset.defaultText = loginSubmitBtn.textContent.trim() || '관리자 접속';
+  }
+
+  clearInterval(loginDotsTimer);
+  loginDotsTimer = null;
+
+  loginSubmitBtn.disabled = isSubmitting;
+  if (passwordInput) passwordInput.disabled = isSubmitting;
+
+  if (isSubmitting) {
+    let frameIdx = 0;
+    const applyFrame = () => {
+      loginSubmitBtn.textContent = LOGIN_DOT_FRAMES[frameIdx];
+      frameIdx = (frameIdx + 1) % LOGIN_DOT_FRAMES.length;
+    };
+
+    applyFrame();
+    loginDotsTimer = setInterval(applyFrame, 380);
+  } else {
+    loginSubmitBtn.textContent = loginSubmitBtn.dataset.defaultText;
+  }
+}
+
+function showLoadingScreen() {
+  const randomIndex = Math.floor(Math.random() * LOADING_GIFS.length);
+  const chosenGif = LOADING_GIFS[randomIndex];
+
+  if (loadingRandomImg) {
+    loadingRandomImg.style.display = '';
+    loadingRandomImg.src = chosenGif;
+  }
+
+  let frameIdx = 0;
+  if (loadingDotsText) {
+    loadingDotsText.textContent = LOADING_DOT_FRAMES[0];
+  }
+  clearInterval(loadingDotsTimer);
+  loadingDotsTimer = setInterval(() => {
+    if (loadingDotsText) {
+      loadingDotsText.textContent = LOADING_DOT_FRAMES[frameIdx];
+    }
+    frameIdx = (frameIdx + 1) % LOADING_DOT_FRAMES.length;
+  }, 380);
+
+  if (loadingOverlay) {
+    loadingOverlay.classList.remove('hidden');
+  }
+}
+
+function hideLoadingScreen() {
+  clearInterval(loadingDotsTimer);
+  loadingDotsTimer = null;
+  if (loadingOverlay) {
+    loadingOverlay.classList.add('hidden');
+  }
+}
 
 function formatNowKorean(date = new Date()) {
   const year = date.getFullYear();
@@ -56,89 +158,248 @@ function resetInactivityTimer() {
 });
 
 async function callApi(payload) {
-  const res = await fetch(GAS_WEB_APP_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(payload)
-  });
-  return await res.json();
-}
-
-loginForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const pw = passwordInput.value;
-  showToast('확인 중...', 0);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
 
   try {
-    const res = await callApi({ action: 'verifyAdmin', password: pw });
-    if (res.status === 'success') {
-      adminPassword = pw;
-      passwordInput.value = '';
-      loginSection.classList.add('hidden');
-      dashboardSection.classList.remove('hidden');
-      resetInactivityTimer();
-      await loadAdminData(false);
-      showToast('로그인되었습니다.', 2000);
-    } else {
-      toast.classList.add('hidden');
-      alert(res.message || '로그인 실패');
+    const res = await fetch(GAS_WEB_APP_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+
+    const rawText = await res.text();
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    try {
+      return JSON.parse(rawText);
+    } catch (parseErr) {
+      throw new Error('서버 응답이 올바른 JSON 형식이 아닙니다. GAS 배포 권한을 확인해주세요.');
     }
   } catch (err) {
-    toast.classList.add('hidden');
-    alert('서버 연결 오류: GAS URL을 확인해주세요.');
+    if (err && err.name === 'AbortError') {
+      throw new Error('서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해주세요.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
   }
+}
+
+/* 변경사항 저장/반영 후 Loading 화면과 함께 최신 데이터 즉시 동기화 */
+async function saveAndSyncLatest(mutationPayload, fallbackSuccessMsg = '저장되었습니다.') {
+  showLoadingScreen();
+  try {
+    const res = await callApi({
+      ...mutationPayload,
+      password: adminPassword
+    });
+
+    if (!res || typeof res !== 'object') {
+      throw new Error('응답 데이터를 읽을 수 없습니다.');
+    }
+
+    if (res.status === 'unauthorized') {
+      logout(res.message || '인증이 만료되었습니다.');
+      return false;
+    }
+
+    if (res.status !== 'success') {
+      alert(res.message || '저장에 실패했습니다.');
+      return false;
+    }
+
+    await loadAdminData(false);
+    showToast(res.message || fallbackSuccessMsg, 2200);
+    return true;
+  } catch (err) {
+    console.error(err);
+    alert(err.message || '처리 중 오류가 발생했습니다.');
+    return false;
+  } finally {
+    hideLoadingScreen();
+  }
+}
+
+/* 카테고리 선택 / 전환 제어 */
+function openCategory(categoryKey) {
+  if (!categoryPanels[categoryKey]) return;
+  activeCategory = categoryKey;
+
+  if (categoryHubSection) categoryHubSection.classList.add('hidden');
+  if (categoryDetailWrapper) categoryDetailWrapper.classList.remove('hidden');
+
+  Object.keys(categoryPanels).forEach(key => {
+    if (categoryPanels[key]) {
+      categoryPanels[key].classList.toggle('hidden', key !== categoryKey);
+    }
+  });
+
+  quickPills.forEach(pill => {
+    pill.classList.toggle('is-active', pill.getAttribute('data-category') === categoryKey);
+  });
+
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function showCategoryHub() {
+  activeCategory = null;
+  if (categoryDetailWrapper) categoryDetailWrapper.classList.add('hidden');
+  if (categoryHubSection) categoryHubSection.classList.remove('hidden');
+
+  Object.keys(categoryPanels).forEach(key => {
+    if (categoryPanels[key]) categoryPanels[key].classList.add('hidden');
+  });
+
+  quickPills.forEach(pill => pill.classList.remove('is-active'));
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+hubCards.forEach(card => {
+  card.addEventListener('click', () => {
+    openCategory(card.getAttribute('data-category'));
+  });
 });
 
+quickPills.forEach(pill => {
+  pill.addEventListener('click', () => {
+    openCategory(pill.getAttribute('data-category'));
+  });
+});
+
+if (backToCategoriesBtn) {
+  backToCategoriesBtn.addEventListener('click', showCategoryHub);
+}
+
+if (loginForm) {
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pw = passwordInput ? passwordInput.value : '';
+    setLoginSubmitting(true);
+
+    try {
+      const authRes = await callApi({ action: 'verifyAdmin', password: pw });
+      setLoginSubmitting(false);
+
+      if (!authRes || authRes.status !== 'success') {
+        alert((authRes && authRes.message) || '비밀번호가 일치하지 않거나 로그인에 실패했습니다.');
+        return;
+      }
+
+      adminPassword = pw;
+      if (passwordInput) passwordInput.value = '';
+      if (loginSection) loginSection.classList.add('hidden');
+      showLoadingScreen();
+
+      const loaded = await loadAdminData(false);
+      if (!loaded) {
+        if (dashboardSection) dashboardSection.classList.add('hidden');
+        if (loginSection) loginSection.classList.remove('hidden');
+        adminPassword = '';
+        return;
+      }
+
+      showCategoryHub();
+      if (dashboardSection) dashboardSection.classList.remove('hidden');
+      resetInactivityTimer();
+      showToast('최신 정보를 불러왔습니다.', 2000);
+    } catch (err) {
+      console.error(err);
+      setLoginSubmitting(false);
+      if (dashboardSection) dashboardSection.classList.add('hidden');
+      if (loginSection) loginSection.classList.remove('hidden');
+      alert(err.message || '서버 연결 오류: GAS URL 및 배포 상태를 확인해주세요.');
+    } finally {
+      hideLoadingScreen();
+    }
+  });
+}
+
 function logout(msg) {
+  hideLoadingScreen();
+  setLoginSubmitting(false);
+  if (toast) toast.classList.add('hidden');
   adminPassword = '';
+  activeCategory = null;
   lastAdminRefreshedAt = '';
   clearTimeout(inactivityTimer);
-  dashboardSection.classList.add('hidden');
-  loginSection.classList.remove('hidden');
+  if (dashboardSection) dashboardSection.classList.add('hidden');
+  if (loginSection) loginSection.classList.remove('hidden');
   if (msg) alert(msg);
 }
 
-logoutBtn.addEventListener('click', () => logout());
-reloadAdminBtn.addEventListener('click', () => loadAdminData(true));
+if (logoutBtn) {
+  logoutBtn.addEventListener('click', () => logout());
+}
 
-async function loadAdminData(showRefreshToast = true) {
+async function loadAdminData(showRefreshToast = false) {
   if (showRefreshToast) {
-    showToast('새로고침 중...', 0);
+    showToast('최신 정보 불러오는 중...', 0);
   }
 
   try {
     const res = await callApi({ action: 'getAdminData', password: adminPassword });
-    if (res.status === 'success') {
+    if (res && res.status === 'success') {
       const doneTime = formatNowKorean();
       lastAdminRefreshedAt = doneTime;
-      adminLastRefreshed.textContent = `마지막 새로고침: ${doneTime}`;
+      if (adminLastRefreshed) {
+        adminLastRefreshed.textContent = `마지막 업데이트: ${doneTime}`;
+      }
 
-      pendingStudents = res.pendingStudents || [];
-      approvedStudents = res.approvedStudents || [];
+      pendingStudents = Array.isArray(res.pendingStudents) ? res.pendingStudents : [];
+      approvedStudents = Array.isArray(res.approvedStudents) ? res.approvedStudents : [];
+      stickerTips = Array.isArray(res.stickerTips)
+        ? res.stickerTips
+            .map(t => ({
+              text: String(t.text || '').trim(),
+              delta: formatDeltaValue(t.delta)
+            }))
+            .filter(t => t.text)
+        : [];
       goalCount = Number(res.goalCount) || 30;
-      rewards = res.rewards || {};
-      goalInput.value = goalCount;
+      rewards = res.rewards && typeof res.rewards === 'object' ? res.rewards : {};
+      if (goalInput) goalInput.value = goalCount;
+
       renderMilestoneInputs();
+      renderTips();
       renderAll();
 
       if (showRefreshToast) {
-        showToast(`새로고침 완료 (${doneTime})`, 2400);
+        showToast(`최신 정보 반영 완료 (${doneTime})`, 2200);
       }
-    } else if (res.status === 'unauthorized') {
-      toast.classList.add('hidden');
-      logout(res.message);
-    } else if (showRefreshToast) {
-      showToast('새로고침 실패', 2000);
+      return true;
+    } else if (res && res.status === 'unauthorized') {
+      if (toast) toast.classList.add('hidden');
+      logout(res.message || '관리자 인증이 필요합니다.');
+      return false;
+    } else {
+      if (toast) toast.classList.add('hidden');
+      alert((res && res.message) || '관리자 데이터를 불러오지 못했습니다.');
+      return false;
     }
   } catch (err) {
     console.error(err);
-    if (showRefreshToast) {
-      showToast('새로고침 실패', 2000);
-    }
+    if (toast) toast.classList.add('hidden');
+    alert(err.message || '관리자 데이터를 불러오는 중 오류가 발생했습니다.');
+    return false;
   }
 }
 
+function formatDeltaValue(raw) {
+  const str = String(raw || '').trim();
+  if (/^[+-]?\d+$/.test(str)) {
+    const num = Number(str);
+    return num > 0 ? `+${num}` : String(num);
+  }
+  return str || '+1';
+}
+
+/* 1. 스티커 상품 관련 */
 function renderMilestoneInputs() {
+  if (!rewardInputsContainer) return;
   const maxMilestone = Math.max(10, Math.ceil(goalCount / 10) * 10);
   rewardInputsContainer.innerHTML = '';
 
@@ -160,164 +421,321 @@ function renderMilestoneInputs() {
   }
 }
 
-rewardsForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const inputs = rewardInputsContainer.querySelectorAll('input[data-milestone]');
-  const updatedRewards = {};
+if (goalForm) {
+  goalForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const newGoal = Number(goalInput.value);
+    await saveAndSyncLatest({
+      action: 'updateGoal',
+      goalCount: newGoal
+    }, '목표 스티커 개수가 저장되었습니다.');
+  });
+}
 
-  inputs.forEach(input => {
-    const m = input.getAttribute('data-milestone');
-    const val = input.value.trim();
-    if (m && val) {
-      updatedRewards[m] = val;
+if (rewardsForm) {
+  rewardsForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const inputs = rewardInputsContainer.querySelectorAll('input[data-milestone]');
+    const updatedRewards = {};
+
+    inputs.forEach(input => {
+      const m = input.getAttribute('data-milestone');
+      const val = input.value.trim();
+      if (m && val) {
+        updatedRewards[m] = val;
+      }
+    });
+
+    await saveAndSyncLatest({
+      action: 'updateRewards',
+      rewards: updatedRewards
+    }, '보상 상품 설정이 저장되었습니다.');
+  });
+}
+
+/* 2. 스티커 TIP! 관련 */
+function renderTips() {
+  if (tipsCount) tipsCount.textContent = stickerTips.length;
+  if (!tipsList) return;
+  tipsList.innerHTML = '';
+
+  if (stickerTips.length === 0) {
+    tipsList.innerHTML = '<p class="empty-msg">등록된 TIP 항목이 없습니다. 위에서 새 TIP을 추가하세요.</p>';
+    return;
+  }
+
+  stickerTips.forEach((tip, idx) => {
+    const row = document.createElement('div');
+    row.className = 'item-row';
+    row.innerHTML = `
+      <div class="tip-edit-row">
+        <div class="tip-edit-inputs">
+          <input
+            type="text"
+            class="tip-text-input"
+            value="${escapeHtml(tip.text)}"
+            onchange="updateTipDraft(${idx}, 'text', this.value)"
+            placeholder="TIP 내용"
+          />
+          <input
+            type="text"
+            class="tip-delta-input"
+            value="${escapeHtml(tip.delta)}"
+            onchange="updateTipDraft(${idx}, 'delta', this.value)"
+            placeholder="+1"
+          />
+        </div>
+        <div class="action-group">
+          <button type="button" class="btn-action btn-reject" onclick="deleteTipItem(${idx})">삭제</button>
+        </div>
+      </div>
+    `;
+    tipsList.appendChild(row);
+  });
+}
+
+window.updateTipDraft = function(index, field, value) {
+  if (!stickerTips[index]) return;
+  if (field === 'text') {
+    stickerTips[index].text = String(value || '');
+  } else if (field === 'delta') {
+    stickerTips[index].delta = formatDeltaValue(value);
+  }
+};
+
+window.deleteTipItem = function(index) {
+  stickerTips.splice(index, 1);
+  renderTips();
+  showToast('TIP 항목이 목록에서 제거되었습니다. 저장 버튼을 눌러 반영하세요.', 2400);
+};
+
+if (addTipForm) {
+  addTipForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = newTipText.value.trim();
+    const delta = formatDeltaValue(newTipDelta.value);
+    if (!text) return;
+
+    stickerTips.push({ text, delta });
+    newTipText.value = '';
+    newTipDelta.value = '+1';
+    renderTips();
+    showToast('TIP이 추가되었습니다. "TIP 변경사항 저장"을 눌러 DB에 저장하세요.', 2600);
+  });
+}
+
+if (saveTipsBtn) {
+  saveTipsBtn.addEventListener('click', async () => {
+    const textInputs = tipsList.querySelectorAll('.tip-text-input');
+    const deltaInputs = tipsList.querySelectorAll('.tip-delta-input');
+    const preparedTips = [];
+
+    for (let i = 0; i < textInputs.length; i++) {
+      const tVal = textInputs[i].value.trim();
+      const dVal = formatDeltaValue(deltaInputs[i] ? deltaInputs[i].value : '+1');
+      if (tVal) {
+        preparedTips.push({ text: tVal, delta: dVal });
+      }
     }
+
+    await saveAndSyncLatest({
+      action: 'updateStickerTips',
+      stickerTips: preparedTips
+    }, '스티커 TIP이 저장되었습니다.');
   });
+}
 
-  showToast('상품 저장 중...', 0);
-  const res = await callApi({
-    action: 'updateRewards',
-    password: adminPassword,
-    rewards: updatedRewards
-  });
-
-  if (res.status === 'success') {
-    rewards = updatedRewards;
-    showToast(res.message, 2200);
-  } else {
-    toast.classList.add('hidden');
-    alert(res.message || '상품 저장 실패');
-  }
-});
-
+/* 3. 학생 관련 & 4. Danger Zone 렌더링 */
 function renderAll() {
-  pendingCount.textContent = pendingStudents.length;
-  approvedCount.textContent = approvedStudents.length;
+  if (pendingCount) pendingCount.textContent = pendingStudents.length;
+  if (approvedCount) approvedCount.textContent = approvedStudents.length;
 
-  pendingList.innerHTML = '';
-  if (pendingStudents.length === 0) {
-    pendingList.innerHTML = '<p class="empty-msg">승인 대기 중인 학생 계정이 없습니다.</p>';
-  } else {
-    pendingStudents.forEach(s => {
-      const row = document.createElement('div');
-      row.className = 'item-row';
-      row.innerHTML = `
-        <div class="item-meta">
-          <div class="item-title-line">
-            <span class="item-name">${escapeHtml(s.name)}</span>
-            <span class="item-id">@${escapeHtml(s.username)}</span>
+  if (pendingList) {
+    pendingList.innerHTML = '';
+    if (pendingStudents.length === 0) {
+      pendingList.innerHTML = '<p class="empty-msg">승인 대기 중인 학생 계정이 없습니다.</p>';
+    } else {
+      pendingStudents.forEach(s => {
+        const row = document.createElement('div');
+        row.className = 'item-row';
+        row.innerHTML = `
+          <div class="item-meta">
+            <div class="item-title-line">
+              <span class="item-name">${escapeHtml(s.name)}</span>
+              <span class="item-id">@${escapeHtml(s.username)}</span>
+            </div>
+            <span class="item-sub">신청일: ${escapeHtml(s.createdAt)}</span>
           </div>
-          <span class="item-sub">신청일: ${escapeHtml(s.createdAt)}</span>
-        </div>
-        <div class="action-group">
-          <button type="button" class="btn-action btn-approve" onclick="decideApproval('${escapeJs(s.username)}', 'APPROVE')">승인</button>
-          <button type="button" class="btn-action btn-reject" onclick="decideApproval('${escapeJs(s.username)}', 'REJECT')">거절</button>
-        </div>
-      `;
-      pendingList.appendChild(row);
-    });
+          <div class="action-group">
+            <button type="button" class="btn-action btn-approve" onclick="decideApproval('${escapeJs(s.username)}', 'APPROVE')">승인</button>
+            <button type="button" class="btn-action btn-reject" onclick="decideApproval('${escapeJs(s.username)}', 'REJECT')">거절</button>
+          </div>
+        `;
+        pendingList.appendChild(row);
+      });
+    }
   }
 
-  approvedList.innerHTML = '';
-  if (approvedStudents.length === 0) {
-    approvedList.innerHTML = '<p class="empty-msg">승인된 학생이 없습니다.</p>';
-  } else {
-    approvedStudents.forEach(s => {
-      const row = document.createElement('div');
-      row.className = 'item-row';
-      row.innerHTML = `
-        <div class="item-meta">
-          <div class="item-title-line">
-            <span class="item-name">${escapeHtml(s.name)}</span>
-            <span class="item-id">@${escapeHtml(s.username)}</span>
-            <span class="sticker-badge">${s.stickers} / ${goalCount}개</span>
+  if (approvedList) {
+    approvedList.innerHTML = '';
+    if (approvedStudents.length === 0) {
+      approvedList.innerHTML = '<p class="empty-msg">승인된 학생이 없습니다.</p>';
+    } else {
+      approvedStudents.forEach(s => {
+        const achieved = Array.isArray(s.achievedRewards) ? s.achievedRewards : [];
+        let rewardsHtml = '';
+
+        if (achieved.length === 0) {
+          rewardsHtml = '<span class="item-sub">아직 달성한 상품이 없습니다.</span>';
+        } else {
+          rewardsHtml = achieved.map(r => {
+            const isUsed = String(r.status || '').toLowerCase() === 'used';
+            const stateText = isUsed ? '사용됨' : '미사용';
+            const nextStatus = isUsed ? 'OWNED' : 'USED';
+            const btnText = isUsed ? '미사용으로 변경' : '사용 처리';
+            const btnClass = isUsed ? 'btn-chip-unuse' : 'btn-chip-use';
+
+            return `
+              <div class="reward-chip ${isUsed ? 'is-used' : ''}">
+                <span class="reward-chip-label">${Number(r.milestone)}개 · ${escapeHtml(r.rewardTitle)}</span>
+                <span>[${stateText}]</span>
+                <button
+                  type="button"
+                  class="btn-chip-toggle ${btnClass}"
+                  onclick="toggleStudentRewardStatus('${escapeJs(s.username)}', '${escapeJs(s.name)}', ${Number(r.milestone)}, '${nextStatus}')"
+                >${btnText}</button>
+              </div>
+            `;
+          }).join('');
+        }
+
+        const row = document.createElement('div');
+        row.className = 'item-row student-manage-row';
+        row.innerHTML = `
+          <div class="student-main-top">
+            <div class="item-meta">
+              <div class="item-title-line">
+                <span class="item-name">${escapeHtml(s.name)}</span>
+                <span class="item-id">@${escapeHtml(s.username)}</span>
+                <span class="sticker-badge">${s.stickers} / ${goalCount}개</span>
+              </div>
+            </div>
+            <div class="action-group">
+              <button type="button" class="btn-action btn-minus" onclick="changeSticker('${escapeJs(s.username)}', -2)">-2 회수</button>
+              <button type="button" class="btn-action btn-minus" onclick="changeSticker('${escapeJs(s.username)}', -1)">-1 회수</button>
+              <button type="button" class="btn-action btn-plus" onclick="changeSticker('${escapeJs(s.username)}', 1)">+1 추가</button>
+              <button type="button" class="btn-action btn-plus" onclick="changeSticker('${escapeJs(s.username)}', 2)">+2 추가</button>
+            </div>
           </div>
-        </div>
-        <div class="action-group">
-          <button type="button" class="btn-action btn-minus" onclick="changeSticker('${escapeJs(s.username)}', -1)">-1</button>
-          <button type="button" class="btn-action btn-plus" onclick="changeSticker('${escapeJs(s.username)}', 1)">+1</button>
-          <button type="button" class="btn-action btn-plus" onclick="changeSticker('${escapeJs(s.username)}', 2)">+2</button>
-          <button type="button" class="btn-action btn-del" onclick="removeStudent('${escapeJs(s.username)}', '${escapeJs(s.name)}')">삭제</button>
-        </div>
-      `;
-      approvedList.appendChild(row);
-    });
+          <div class="rewards-status-box">
+            <div class="rewards-status-title">보유 / 달성 상품 현황</div>
+            <div class="reward-chips-wrap">${rewardsHtml}</div>
+          </div>
+        `;
+        approvedList.appendChild(row);
+      });
+    }
   }
+
+  renderDangerStudentList();
+}
+
+function renderDangerStudentList() {
+  if (!dangerStudentList) return;
+  const combined = [...pendingStudents, ...approvedStudents];
+  dangerStudentList.innerHTML = '';
+
+  if (combined.length === 0) {
+    dangerStudentList.innerHTML = '<p class="empty-msg">삭제할 학생 계정이 없습니다.</p>';
+    return;
+  }
+
+  combined.forEach(s => {
+    const row = document.createElement('div');
+    row.className = 'item-row danger-row';
+    row.innerHTML = `
+      <div class="item-meta">
+        <div class="item-title-line">
+          <span class="item-name">${escapeHtml(s.name)}</span>
+          <span class="item-id">@${escapeHtml(s.username)}</span>
+          <span class="sticker-badge">스티커 ${Number(s.stickers) || 0}개</span>
+        </div>
+      </div>
+      <div class="action-group">
+        <button type="button" class="btn-danger-item" onclick="removeStudent('${escapeJs(s.username)}', '${escapeJs(s.name)}')">학생 삭제</button>
+      </div>
+    `;
+    dangerStudentList.appendChild(row);
+  });
 }
 
 window.decideApproval = async function(username, decision) {
-  showToast('처리 중...', 0);
-  const res = await callApi({
+  await saveAndSyncLatest({
     action: 'setStudentApproval',
-    password: adminPassword,
     username,
     decision
-  });
-  if (res.status === 'success') {
-    showToast(res.message, 2200);
-    await loadAdminData(false);
-  } else {
-    toast.classList.add('hidden');
-    alert(res.message);
-  }
+  }, decision === 'APPROVE' ? '학생 계정이 승인되었습니다.' : '학생 계정이 거절되었습니다.');
 };
 
 window.changeSticker = async function(username, delta) {
-  const reason = globalReason.value.trim();
-  showToast('반영 중...', 0);
-  const res = await callApi({
+  const defaultReason = delta < 0 ? '스티커 회수' : '칭찬 스티커 지급';
+  const reason = (globalReason && globalReason.value.trim()) || defaultReason;
+  await saveAndSyncLatest({
     action: 'updateSticker',
-    password: adminPassword,
     username,
     delta,
     reason
-  });
-  if (res.status === 'success') {
-    showToast(res.message, 2200);
-    await loadAdminData(false);
-  } else {
-    toast.classList.add('hidden');
-    alert(res.message);
-  }
+  }, '스티커 변경사항이 반영되었습니다.');
+};
+
+window.toggleStudentRewardStatus = async function(username, name, milestone, targetStatus) {
+  const actionLabel = targetStatus === 'USED' ? '사용 처리' : '미사용 상태로 변경';
+  if (!confirm(`'${name}' 학생의 ${milestone}개 상품을 ${actionLabel}할까요?`)) return;
+
+  await saveAndSyncLatest({
+    action: 'adminSetRewardStatus',
+    username,
+    milestone,
+    rewardStatus: targetStatus
+  }, '상품 상태가 변경되었습니다.');
 };
 
 window.removeStudent = async function(username, name) {
-  if (!confirm(`'${name}'(@${username}) 계정을 삭제할까요?`)) return;
-  showToast('삭제 중...', 0);
-  const res = await callApi({
+  if (!confirm(`'${name}'(@${username}) 학생과 보유한 스티커·상품 내역을 완전히 삭제할까요?`)) return;
+  await saveAndSyncLatest({
     action: 'deleteStudent',
-    password: adminPassword,
     username
-  });
-  if (res.status === 'success') {
-    showToast(res.message, 2200);
-    await loadAdminData(false);
-  } else {
-    toast.classList.add('hidden');
-    alert(res.message);
-  }
+  }, '학생 데이터가 삭제되었습니다.');
 };
 
-goalForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const newGoal = Number(goalInput.value);
-  showToast('저장 중...', 0);
-  const res = await callApi({
-    action: 'updateGoal',
-    password: adminPassword,
-    goalCount: newGoal
+if (deleteAllStudentsBtn) {
+  deleteAllStudentsBtn.addEventListener('click', async () => {
+    const totalCount = pendingStudents.length + approvedStudents.length;
+    if (totalCount === 0) {
+      alert('삭제할 학생이 없습니다.');
+      return;
+    }
+    const firstConfirm = confirm(`정말로 모든 학생(${totalCount}명)과 보유 스티커, 상품, 기록을 모두 삭제할까요?`);
+    if (!firstConfirm) return;
+
+    const secondConfirm = confirm('이 작업은 되돌릴 수 없습니다. 전체 삭제를 진행합니다.');
+    if (!secondConfirm) return;
+
+    await saveAndSyncLatest({
+      action: 'deleteAllStudents'
+    }, '모든 학생 및 상품이 삭제되었습니다.');
   });
-  if (res.status === 'success') {
-    showToast(res.message, 2200);
-    await loadAdminData(false);
-  } else {
-    toast.classList.add('hidden');
-    alert(res.message);
-  }
-});
+}
 
 function showToast(msg, autoHideMs = 2200) {
+  if (!toast) return;
   toast.textContent = msg;
   toast.classList.remove('hidden');
+
+  toast.style.animation = 'none';
+  void toast.offsetWidth;
+  toast.style.animation = 'toastSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards';
+
   clearTimeout(toast._timer);
   if (autoHideMs > 0) {
     toast._timer = setTimeout(() => {
