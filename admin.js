@@ -1,8 +1,13 @@
 // ★ 배포한 Google Apps Script 웹 앱 URL을 입력하세요.
 const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxP3PiboebyqRklmB47mRBmz6iDHx_MznplEakZybpEjY-AX6ZedthyU2Bsah4lOr-ATg/exec';
 const API_TIMEOUT_MS = 20000;
+const SESSION_DURATION_MS = 60 * 60 * 1000; // 로그인 유지 및 미동작 자동 로그아웃 기준: 1시간
+const AUTH_STORAGE_KEY = 'mymelody_admin_session_v1';
+const CATEGORY_ORDER = ['rewards', 'tips', 'students', 'danger'];
+const TOAST_DURATION_MS = 3000; // 모든 토스트 알림 3초 유지
 
 let adminPassword = '';
+let sessionExpiresAt = 0;
 let activeCategory = null; // null이면 4개 카테고리 선택 화면 표시
 let pendingStudents = [];
 let approvedStudents = [];
@@ -10,8 +15,7 @@ let stickerTips = [];
 let goalCount = 30;
 let rewards = {};
 let lastAdminRefreshedAt = '';
-let inactivityTimer = null;
-const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
+let countdownInterval = null;
 
 const LOADING_GIFS = [
   'loading1.gif',
@@ -20,10 +24,12 @@ const LOADING_GIFS = [
   'loading4.gif',
   'loading5.gif'
 ];
-const LOADING_DOT_FRAMES = ['loading.', 'loading..', 'loading…'];
-const LOGIN_DOT_FRAMES = ['로그인 중.', '로그인 중..', '로그인 중…'];
+const LOADING_DOT_FRAMES = ['loading.', 'loading..', 'loading...'];
+const LOGIN_DOT_FRAMES = ['로그인 중.', '로그인 중..', '로그인 중...'];
 let loadingDotsTimer = null;
+let loadingHideTimer = null;
 let loginDotsTimer = null;
+let isHandlingPopState = false;
 
 const loginSection = document.getElementById('loginSection');
 const loadingOverlay = document.getElementById('loadingOverlay');
@@ -34,6 +40,7 @@ const loginForm = document.getElementById('loginForm');
 const passwordInput = document.getElementById('passwordInput');
 const loginSubmitBtn = loginForm ? loginForm.querySelector('button[type="submit"]') : null;
 const logoutBtn = document.getElementById('logoutBtn');
+const sessionCountdownText = document.getElementById('sessionCountdownText');
 
 const categoryHubSection = document.getElementById('categoryHubSection');
 const categoryDetailWrapper = document.getElementById('categoryDetailWrapper');
@@ -46,6 +53,11 @@ const categoryPanels = {
   students: document.getElementById('panel-students'),
   danger: document.getElementById('panel-danger')
 };
+
+const hubPendingSummary = document.getElementById('hubPendingSummary');
+const hubApprovedSummary = document.getElementById('hubApprovedSummary');
+const hubTipsSummary = document.getElementById('hubTipsSummary');
+const hubGoalSummary = document.getElementById('hubGoalSummary');
 
 const adminLastRefreshed = document.getElementById('adminLastRefreshed');
 const goalForm = document.getElementById('goalForm');
@@ -70,6 +82,141 @@ const dangerStudentList = document.getElementById('dangerStudentList');
 const deleteAllStudentsBtn = document.getElementById('deleteAllStudentsBtn');
 
 const toast = document.getElementById('toast');
+
+function persistAdminSession(pw) {
+  const expiresAt = Date.now() + SESSION_DURATION_MS;
+  sessionExpiresAt = expiresAt;
+  try {
+    sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
+      password: pw,
+      expiresAt
+    }));
+  } catch (err) {
+    console.warn('세션 저장 불가:', err);
+  }
+  return expiresAt;
+}
+
+function readValidAdminSession() {
+  try {
+    const raw = sessionStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.password !== 'string' || !parsed.password) {
+      sessionStorage.removeItem(AUTH_STORAGE_KEY);
+      return null;
+    }
+    const expiresAt = Number(parsed.expiresAt) || 0;
+    if (Date.now() >= expiresAt) {
+      sessionStorage.removeItem(AUTH_STORAGE_KEY);
+      return null;
+    }
+    return {
+      password: parsed.password,
+      expiresAt
+    };
+  } catch (err) {
+    sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    return null;
+  }
+}
+
+function clearAdminSession() {
+  sessionExpiresAt = 0;
+  try {
+    sessionStorage.removeItem(AUTH_STORAGE_KEY);
+  } catch (err) {
+    console.warn('세션 삭제 불가:', err);
+  }
+}
+
+function updateSessionCountdownDisplay() {
+  if (!sessionCountdownText) return;
+  if (!adminPassword || !sessionExpiresAt) {
+    sessionCountdownText.textContent = '60분 0초 뒤 로그아웃 됩니다.';
+    return;
+  }
+  const remainingMs = sessionExpiresAt - Date.now();
+  if (remainingMs <= 0) {
+    sessionCountdownText.textContent = '0분 0초 뒤 로그아웃 됩니다.';
+    logout('1시간 동안 동작이 없어 자동 로그아웃되었습니다.');
+    return;
+  }
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  sessionCountdownText.textContent = `${mins}분 ${secs}초 뒤 로그아웃 됩니다.`;
+}
+
+function startSessionCountdown(expiresAt = Date.now() + SESSION_DURATION_MS) {
+  sessionExpiresAt = expiresAt;
+  clearInterval(countdownInterval);
+  updateSessionCountdownDisplay();
+  if (!adminPassword) return;
+  countdownInterval = setInterval(updateSessionCountdownDisplay, 1000);
+}
+
+function syncHubSummary() {
+  if (hubPendingSummary) hubPendingSummary.textContent = `${pendingStudents.length}명`;
+  if (hubApprovedSummary) hubApprovedSummary.textContent = `${approvedStudents.length}명`;
+  if (hubTipsSummary) hubTipsSummary.textContent = `${stickerTips.length}개`;
+  if (hubGoalSummary) hubGoalSummary.textContent = `${goalCount}개`;
+}
+
+/* 로그인 창 위로 사라짐 / 위에서 아래로 떨어짐 애니메이션 */
+function animateLoginSectionOut() {
+  return new Promise(resolve => {
+    if (!loginSection || loginSection.classList.contains('hidden')) {
+      resolve();
+      return;
+    }
+    loginSection.classList.remove('login-drop-down-in', 'login-slide-up-out');
+    void loginSection.offsetWidth;
+    loginSection.classList.add('login-slide-up-out');
+    setTimeout(() => {
+      loginSection.classList.add('hidden');
+      loginSection.classList.remove('login-slide-up-out');
+      resolve();
+    }, 320);
+  });
+}
+
+function animateLoginSectionIn() {
+  if (!loginSection) return;
+  loginSection.classList.remove('hidden', 'login-slide-up-out', 'login-drop-down-in');
+  void loginSection.offsetWidth;
+  loginSection.classList.add('login-drop-down-in');
+}
+
+/* 로그인 시 항목별 아래에서 위로 순차 상승 애니메이션 적용 */
+function playLoginStaggerAnimation() {
+  const targets = [
+    document.querySelector('.menubar-hero'),
+    ...Array.from(hubCards),
+    ...Array.from(document.querySelectorAll('.panel-card'))
+  ].filter(Boolean);
+
+  targets.forEach((el, idx) => {
+    el.classList.remove('stagger-rise-item');
+    el.style.setProperty('--stagger-index', String(idx));
+    void el.offsetWidth;
+    el.classList.add('stagger-rise-item');
+  });
+}
+
+/* 뎁스/카테고리 전환 방향 애니메이션 적용
+   - 오른쪽 카테고리 / 다음 뎁스 이동: 왼쪽에서 오른쪽(forward)
+   - 왼쪽 카테고리 / 뒤로가기 이동: 오른쪽에서 왼쪽(backward) */
+function triggerDepthAnimation(targetEl, direction) {
+  if (!targetEl) return;
+  targetEl.classList.remove('anim-depth-forward', 'anim-depth-backward');
+  void targetEl.offsetWidth;
+  if (direction === 'forward') {
+    targetEl.classList.add('anim-depth-forward');
+  } else if (direction === 'backward') {
+    targetEl.classList.add('anim-depth-backward');
+  }
+}
 
 function setLoginSubmitting(isSubmitting) {
   if (!loginSubmitBtn) return;
@@ -98,6 +245,10 @@ function setLoginSubmitting(isSubmitting) {
 }
 
 function showLoadingScreen() {
+  if (!loadingOverlay) return;
+  clearTimeout(loadingHideTimer);
+  loadingHideTimer = null;
+
   const randomIndex = Math.floor(Math.random() * LOADING_GIFS.length);
   const chosenGif = LOADING_GIFS[randomIndex];
 
@@ -118,17 +269,31 @@ function showLoadingScreen() {
     frameIdx = (frameIdx + 1) % LOADING_DOT_FRAMES.length;
   }, 380);
 
-  if (loadingOverlay) {
-    loadingOverlay.classList.remove('hidden');
-  }
+  loadingOverlay.classList.remove('hidden', 'loading-fade-out', 'loading-fade-in');
+  void loadingOverlay.offsetWidth;
+  loadingOverlay.classList.add('loading-fade-in');
 }
 
 function hideLoadingScreen() {
   clearInterval(loadingDotsTimer);
   loadingDotsTimer = null;
-  if (loadingOverlay) {
-    loadingOverlay.classList.add('hidden');
+  if (!loadingOverlay) return;
+
+  if (loadingOverlay.classList.contains('hidden')) {
+    loadingOverlay.classList.remove('loading-fade-in', 'loading-fade-out');
+    return;
   }
+
+  loadingOverlay.classList.remove('loading-fade-in');
+  void loadingOverlay.offsetWidth;
+  loadingOverlay.classList.add('loading-fade-out');
+
+  clearTimeout(loadingHideTimer);
+  loadingHideTimer = setTimeout(() => {
+    loadingOverlay.classList.add('hidden');
+    loadingOverlay.classList.remove('loading-fade-out');
+    loadingHideTimer = null;
+  }, 240);
 }
 
 function formatNowKorean(date = new Date()) {
@@ -147,10 +312,13 @@ function formatNowKorean(date = new Date()) {
 
 function resetInactivityTimer() {
   if (!adminPassword) return;
-  clearTimeout(inactivityTimer);
-  inactivityTimer = setTimeout(() => {
-    logout('장시간 동작이 없어 자동 로그아웃되었습니다.');
-  }, SESSION_TIMEOUT_MS);
+  const session = readValidAdminSession();
+  if (!session) {
+    logout('1시간 동안 동작이 없어 자동 로그아웃되었습니다.');
+    return;
+  }
+  const nextExpiresAt = persistAdminSession(adminPassword);
+  startSessionCountdown(nextExpiresAt);
 }
 
 ['click', 'keydown', 'mousemove', 'touchstart'].forEach(evt => {
@@ -213,7 +381,7 @@ async function saveAndSyncLatest(mutationPayload, fallbackSuccessMsg = '저장�
     }
 
     await loadAdminData(false);
-    showToast(res.message || fallbackSuccessMsg, 2200);
+    showToast(res.message || fallbackSuccessMsg, TOAST_DURATION_MS);
     return true;
   } catch (err) {
     console.error(err);
@@ -224,13 +392,70 @@ async function saveAndSyncLatest(mutationPayload, fallbackSuccessMsg = '저장�
   }
 }
 
-/* 카테고리 선택 / 전환 제어 */
-function openCategory(categoryKey) {
+/* 뒤로가기(<) 버튼을 현재 열린 카테고리의 .category-header 바로 왼쪽에 배치 */
+function attachBackButtonToPanel(categoryKey) {
+  if (!backToCategoriesBtn || !categoryKey || !categoryPanels[categoryKey]) return;
+  const headerRow = categoryPanels[categoryKey].querySelector('.category-header-row');
+  if (!headerRow) return;
+  const headerEl = headerRow.querySelector('.category-header');
+  if (headerEl && backToCategoriesBtn.parentElement !== headerRow) {
+    headerRow.insertBefore(backToCategoriesBtn, headerEl);
+  } else if (headerEl && backToCategoriesBtn.nextElementSibling !== headerEl) {
+    headerRow.insertBefore(backToCategoriesBtn, headerEl);
+  }
+}
+
+/* 브라우저 히스토리 & 뎁스 전환 제어
+   - 최초 메뉴(#menu)에서 카테고리로 진입 시 pushState로 1뎁스 기록
+   - 상세 화면 상단에서 다른 카테고리로 전환 시 replaceState로 1뎁스 유지(뒤로가기 시 바로 최초 메뉴로 복귀) */
+function applyCategoryView(categoryKey, options = {}) {
+  const {
+    pushHistory = false,
+    replaceHistory = false,
+    scrollTop = true,
+    direction = null,
+    animateTarget = null
+  } = options;
+
+  if (!categoryKey) {
+    activeCategory = null;
+    if (categoryDetailWrapper) categoryDetailWrapper.classList.add('hidden');
+    if (categoryHubSection) {
+      categoryHubSection.classList.remove('hidden');
+      const target = animateTarget === 'panel' ? categoryHubSection : (animateTarget || categoryHubSection);
+      if (direction) {
+        triggerDepthAnimation(target, direction);
+      }
+    }
+
+    Object.keys(categoryPanels).forEach(key => {
+      if (categoryPanels[key]) categoryPanels[key].classList.add('hidden');
+    });
+
+    quickPills.forEach(pill => pill.classList.remove('is-active'));
+
+    if (adminPassword && !isHandlingPopState) {
+      if (pushHistory) {
+        window.history.pushState({ adminDepth: 'hub', category: null }, '', '#menu');
+      } else if (replaceHistory) {
+        window.history.replaceState({ adminDepth: 'hub', category: null }, '', '#menu');
+      }
+    }
+
+    if (scrollTop) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    return;
+  }
+
   if (!categoryPanels[categoryKey]) return;
   activeCategory = categoryKey;
+  attachBackButtonToPanel(categoryKey);
 
   if (categoryHubSection) categoryHubSection.classList.add('hidden');
-  if (categoryDetailWrapper) categoryDetailWrapper.classList.remove('hidden');
+  if (categoryDetailWrapper) {
+    categoryDetailWrapper.classList.remove('hidden');
+  }
 
   Object.keys(categoryPanels).forEach(key => {
     if (categoryPanels[key]) {
@@ -242,36 +467,141 @@ function openCategory(categoryKey) {
     pill.classList.toggle('is-active', pill.getAttribute('data-category') === categoryKey);
   });
 
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (direction) {
+    const target = animateTarget === 'panel'
+      ? categoryPanels[categoryKey]
+      : (animateTarget || categoryDetailWrapper);
+    triggerDepthAnimation(target, direction);
+  }
+
+  if (adminPassword && !isHandlingPopState) {
+    if (pushHistory) {
+      window.history.pushState({ adminDepth: 'detail', category: categoryKey }, '', `#${categoryKey}`);
+    } else if (replaceHistory) {
+      window.history.replaceState({ adminDepth: 'detail', category: categoryKey }, '', `#${categoryKey}`);
+    }
+  }
+
+  if (scrollTop) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+function openCategoryFromHub(categoryKey) {
+  applyCategoryView(categoryKey, {
+    pushHistory: true,
+    scrollTop: true,
+    direction: 'forward',
+    animateTarget: categoryDetailWrapper
+  });
+}
+
+function switchCategoryFromTopBar(targetCategory) {
+  if (!targetCategory || targetCategory === activeCategory) return;
+  const fromIdx = CATEGORY_ORDER.indexOf(activeCategory);
+  const toIdx = CATEGORY_ORDER.indexOf(targetCategory);
+  // 오른쪽 카테고리로 가면 좌->우(forward), 왼쪽 카테고리로 가면 우->좌(backward)
+  const direction = toIdx > fromIdx ? 'forward' : 'backward';
+
+  applyCategoryView(targetCategory, {
+    pushHistory: false,
+    replaceHistory: true,
+    scrollTop: true,
+    direction,
+    animateTarget: categoryPanels[targetCategory]
+  });
 }
 
 function showCategoryHub() {
-  activeCategory = null;
-  if (categoryDetailWrapper) categoryDetailWrapper.classList.add('hidden');
-  if (categoryHubSection) categoryHubSection.classList.remove('hidden');
-
-  Object.keys(categoryPanels).forEach(key => {
-    if (categoryPanels[key]) categoryPanels[key].classList.add('hidden');
+  applyCategoryView(null, {
+    pushHistory: false,
+    replaceHistory: true,
+    scrollTop: true,
+    direction: 'backward',
+    animateTarget: categoryHubSection
   });
-
-  quickPills.forEach(pill => pill.classList.remove('is-active'));
-  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+
+window.addEventListener('popstate', () => {
+  if (!adminPassword || dashboardSection.classList.contains('hidden')) return;
+
+  isHandlingPopState = true;
+  try {
+    if (activeCategory !== null) {
+      applyCategoryView(null, {
+        pushHistory: false,
+        replaceHistory: true,
+        scrollTop: true,
+        direction: 'backward',
+        animateTarget: categoryHubSection
+      });
+    } else {
+      window.history.pushState({ adminDepth: 'hub', category: null }, '', '#menu');
+      applyCategoryView(null, {
+        pushHistory: false,
+        scrollTop: true,
+        direction: 'backward',
+        animateTarget: categoryHubSection
+      });
+    }
+  } finally {
+    isHandlingPopState = false;
+  }
+});
 
 hubCards.forEach(card => {
   card.addEventListener('click', () => {
-    openCategory(card.getAttribute('data-category'));
+    openCategoryFromHub(card.getAttribute('data-category'));
   });
 });
 
 quickPills.forEach(pill => {
   pill.addEventListener('click', () => {
-    openCategory(pill.getAttribute('data-category'));
+    switchCategoryFromTopBar(pill.getAttribute('data-category'));
   });
 });
 
 if (backToCategoriesBtn) {
-  backToCategoriesBtn.addEventListener('click', showCategoryHub);
+  backToCategoriesBtn.addEventListener('click', () => {
+    showCategoryHub();
+  });
+}
+
+async function enterDashboardWithPassword(pw, options = {}) {
+  const { isFreshLogin = false, presetExpiresAt = null } = options;
+  adminPassword = pw;
+  if (passwordInput) passwordInput.value = '';
+
+  if (isFreshLogin) {
+    await animateLoginSectionOut();
+  } else if (loginSection) {
+    loginSection.classList.add('hidden');
+  }
+
+  showLoadingScreen();
+
+  const loaded = await loadAdminData(false);
+  if (!loaded) {
+    if (dashboardSection) dashboardSection.classList.add('hidden');
+    adminPassword = '';
+    clearAdminSession();
+    clearInterval(countdownInterval);
+    animateLoginSectionIn();
+    return false;
+  }
+
+  const expiresAt = presetExpiresAt || persistAdminSession(pw);
+  sessionExpiresAt = expiresAt;
+  if (dashboardSection) dashboardSection.classList.remove('hidden');
+  window.history.replaceState({ adminDepth: 'hub', category: null }, '', '#menu');
+  applyCategoryView(null, { pushHistory: false, scrollTop: true });
+  playLoginStaggerAnimation();
+  startSessionCountdown(expiresAt);
+
+  if (isFreshLogin) {
+    showToast('환영해요~ 수아쌤!', TOAST_DURATION_MS);
+  }
+  return true;
 }
 
 if (loginForm) {
@@ -289,28 +619,12 @@ if (loginForm) {
         return;
       }
 
-      adminPassword = pw;
-      if (passwordInput) passwordInput.value = '';
-      if (loginSection) loginSection.classList.add('hidden');
-      showLoadingScreen();
-
-      const loaded = await loadAdminData(false);
-      if (!loaded) {
-        if (dashboardSection) dashboardSection.classList.add('hidden');
-        if (loginSection) loginSection.classList.remove('hidden');
-        adminPassword = '';
-        return;
-      }
-
-      showCategoryHub();
-      if (dashboardSection) dashboardSection.classList.remove('hidden');
-      resetInactivityTimer();
-      showToast('최신 정보를 불러왔습니다.', 2000);
+      await enterDashboardWithPassword(pw, { isFreshLogin: true });
     } catch (err) {
       console.error(err);
       setLoginSubmitting(false);
       if (dashboardSection) dashboardSection.classList.add('hidden');
-      if (loginSection) loginSection.classList.remove('hidden');
+      animateLoginSectionIn();
       alert(err.message || '서버 연결 오류: GAS URL 및 배포 상태를 확인해주세요.');
     } finally {
       hideLoadingScreen();
@@ -321,13 +635,19 @@ if (loginForm) {
 function logout(msg) {
   hideLoadingScreen();
   setLoginSubmitting(false);
+  clearAdminSession();
+  clearInterval(countdownInterval);
+  countdownInterval = null;
   if (toast) toast.classList.add('hidden');
   adminPassword = '';
   activeCategory = null;
   lastAdminRefreshedAt = '';
-  clearTimeout(inactivityTimer);
+  updateSessionCountdownDisplay();
   if (dashboardSection) dashboardSection.classList.add('hidden');
-  if (loginSection) loginSection.classList.remove('hidden');
+  animateLoginSectionIn();
+  if (window.location.hash) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
   if (msg) alert(msg);
 }
 
@@ -337,7 +657,7 @@ if (logoutBtn) {
 
 async function loadAdminData(showRefreshToast = false) {
   if (showRefreshToast) {
-    showToast('최신 정보 불러오는 중...', 0);
+    showToast('최신 정보 불러오는 중...', TOAST_DURATION_MS);
   }
 
   try {
@@ -363,12 +683,13 @@ async function loadAdminData(showRefreshToast = false) {
       rewards = res.rewards && typeof res.rewards === 'object' ? res.rewards : {};
       if (goalInput) goalInput.value = goalCount;
 
+      syncHubSummary();
       renderMilestoneInputs();
       renderTips();
       renderAll();
 
       if (showRefreshToast) {
-        showToast(`최신 정보 반영 완료 (${doneTime})`, 2200);
+        showToast(`최신 정보 반영 완료 (${doneTime})`, TOAST_DURATION_MS);
       }
       return true;
     } else if (res && res.status === 'unauthorized') {
@@ -506,7 +827,7 @@ window.updateTipDraft = function(index, field, value) {
 window.deleteTipItem = function(index) {
   stickerTips.splice(index, 1);
   renderTips();
-  showToast('TIP 항목이 목록에서 제거되었습니다. 저장 버튼을 눌러 반영하세요.', 2400);
+  showToast('TIP 항목이 목록에서 제거되었습니다. 저장 버튼을 눌러 반영하세요.', TOAST_DURATION_MS);
 };
 
 if (addTipForm) {
@@ -520,7 +841,7 @@ if (addTipForm) {
     newTipText.value = '';
     newTipDelta.value = '+1';
     renderTips();
-    showToast('TIP이 추가되었습니다. "TIP 변경사항 저장"을 눌러 DB에 저장하세요.', 2600);
+    showToast('TIP이 추가되었습니다. "TIP 변경사항 저장"을 눌러 DB에 저장하세요.', TOAST_DURATION_MS);
   });
 }
 
@@ -727,7 +1048,7 @@ if (deleteAllStudentsBtn) {
   });
 }
 
-function showToast(msg, autoHideMs = 2200) {
+function showToast(msg, autoHideMs = TOAST_DURATION_MS) {
   if (!toast) return;
   toast.textContent = msg;
   toast.classList.remove('hidden');
@@ -737,11 +1058,10 @@ function showToast(msg, autoHideMs = 2200) {
   toast.style.animation = 'toastSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards';
 
   clearTimeout(toast._timer);
-  if (autoHideMs > 0) {
-    toast._timer = setTimeout(() => {
-      toast.classList.add('hidden');
-    }, autoHideMs);
-  }
+  const duration = autoHideMs > 0 ? autoHideMs : TOAST_DURATION_MS;
+  toast._timer = setTimeout(() => {
+    toast.classList.add('hidden');
+  }, duration);
 }
 
 function escapeHtml(str) {
@@ -755,3 +1075,18 @@ function escapeHtml(str) {
 function escapeJs(str) {
   return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
+
+/* 새로고침 시 1시간 이내 유효한 세션이면 자동 복원 */
+(async function restoreSessionOnLoad() {
+  const existingSession = readValidAdminSession();
+  if (!existingSession) return;
+
+  try {
+    await enterDashboardWithPassword(existingSession.password, {
+      isFreshLogin: false,
+      presetExpiresAt: existingSession.expiresAt
+    });
+  } finally {
+    hideLoadingScreen();
+  }
+})();
