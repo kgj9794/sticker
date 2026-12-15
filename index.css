@@ -70,7 +70,7 @@ body.modal-open {
   overscroll-behavior: none;
 }
 
-h1, h2, h3, button, .ribbon-badge, .percent-pill, .user-tag, .milestone-tag, .captcha-code-box, .action-loading-text, .progress-bar-percent {
+h1, h2, h3, button, .ribbon-badge, .tip-badge-btn, .tip-delta-pill, .percent-pill, .user-tag, .milestone-tag, .captcha-code-box, .action-loading-text, .progress-bar-percent {
   font-family: 'Jua', sans-serif;
   letter-spacing: 0.02em;
 }
@@ -455,6 +455,32 @@ input:focus {
   font-size: 0.74rem;
   padding: 3px 10px;
   margin-bottom: 8px;
+}
+
+.tip-badge-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #FFF0A6;
+  color: var(--outline-brown);
+  border: 2px solid var(--outline-brown);
+  border-radius: 999px;
+  padding: 3px 11px;
+  font-size: 0.76rem;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--outline-brown);
+  transition: transform 0.12s ease, background-color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.tip-badge-btn:hover {
+  background: #FFE566;
+}
+
+.tip-badge-btn:active {
+  transform: translateY(2px);
+  box-shadow: none;
 }
 
 .auth-card h1 {
@@ -1288,6 +1314,64 @@ input:focus {
   .register-card {
     padding-top: 24px;
   }
+}
+
+/* TIP 리스트 (팝업 내부) */
+.tip-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tip-item {
+  background: var(--pink-bg);
+  border: 1.5px solid var(--pink-main);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.86rem;
+}
+
+.tip-item.is-minus {
+  background: #FFF2F2;
+  border-color: #F3B5B5;
+}
+
+.tip-item-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-main);
+  line-height: 1.42;
+  word-break: keep-all;
+}
+
+.tip-delta-pill {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  border: 1.5px solid var(--outline-brown);
+}
+
+.tip-delta-pill.plus {
+  background: var(--ribbon-blue);
+  color: var(--outline-brown);
+}
+
+.tip-delta-pill.minus {
+  background: #FFD6D6;
+  color: #9E2323;
+  border-color: #9E2323;
+}
+
+.tip-delta-pill.neutral {
+  background: var(--pink-light);
+  color: var(--outline-brown);
 }
 
 /* 칭찬 기록 목록 (팝업 내부) */
