@@ -21,12 +21,29 @@ const MEDIA_CACHE_NAME = 'mymelody_sticker_media_cache_v1';
 const MEDIA_DB_NAME = 'mymelody_sticker_media_db_v1';
 const MEDIA_DB_STORE = 'images';
 
+const DEFAULT_STICKER_TIPS = [
+  { text: '수업 태도가 좋은 학생', delta: '+1' },
+  { text: '대답을 잘 하는 학생', delta: '+1' },
+  { text: '단어/시험/문제 풀이에서 100점 맞은 학생', delta: '+1' },
+  { text: '(100점이 없을 경우, 반에서 가장 높은 점수를 맞은 학생)', delta: '+1' },
+  { text: '영어 학습에 큰 성장을 보인 학생', delta: '+1' },
+  { text: '어려워하는 또래 친구의 학습을 도와주는 학생', delta: '+1' },
+  { text: '시험에 대해 모두가 재시가 아닐 경우', delta: '+1' },
+  { text: '시험에 대해 모두가 100점 맞을 경우', delta: '+2' },
+  { text: '교재 안 가져온 경우', delta: '-1' },
+  { text: '숙제 안 한 경우', delta: '-1' },
+  { text: '욕설 및 나쁜 말을 한 경우', delta: '-1' },
+  { text: '낙서한 경우', delta: '-1' },
+  { text: '소란스러운 경우', delta: '-1' },
+  { text: '모바일 기기 에티켓 모드가 아닌 경우', delta: '-1' }
+];
+
 const LOADING_TEXT_FRAMES = ['loading.', 'loading..', 'loading...'];
 const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/;
 const LOGOUT_TAP_WINDOW_MS = 5000;
 const LOGOUT_TAP_REQUIRED_COUNT = 10;
 const STICKER_CHANGE_VIBRATE_PATTERN = [80, 50, 120];
-const REWARD_UNLOCKED_VIBRATE_PATTERN = [70, 55, 70];
+const REWARD_UNLOCKED_VIBRATE_PATTERN = [65, 65, 65];
 
 const actionLoadingOverlay = document.getElementById('actionLoadingOverlay');
 const actionLoadingGif = document.getElementById('actionLoadingGif');
@@ -70,9 +87,14 @@ const progressBarPercent = document.getElementById('progressBarPercent');
 const goalHint = document.getElementById('goalHint');
 const lastRefreshedText = document.getElementById('lastRefreshedText');
 const updatedAtText = document.getElementById('updatedAtText');
+const stickerTipBtn = document.getElementById('stickerTipBtn');
 const stickerRowsContainer = document.getElementById('stickerRowsContainer');
 const myLogsList = document.getElementById('myLogsList');
 const refreshBtn = document.getElementById('refreshBtn');
+
+const stickerTipModal = document.getElementById('stickerTipModal');
+const closeStickerTipModalBtn = document.getElementById('closeStickerTipModalBtn');
+const stickerTipList = document.getElementById('stickerTipList');
 
 const rewardUnlockedModal = document.getElementById('rewardUnlockedModal');
 const rewardUnlockedGif = document.getElementById('rewardUnlockedGif');
@@ -99,7 +121,7 @@ let lastRefreshedAt = '';
 let isHandlingHistory = false;
 let isTransitioningRegister = false;
 let lastRegisterOriginOffset = { x: 0, y: 120 };
-let activeModalType = null; // 'reward' | 'logs' | 'logout' | 'rewardUnlocked' | null
+let activeModalType = null; // 'reward' | 'logs' | 'logout' | 'rewardUnlocked' | 'stickerTip' | null
 let rewardUnlockQueue = [];
 let modalTouchStartY = 0;
 let progressAnimRaf = null;
@@ -128,9 +150,30 @@ let currentState = {
   stickers: 0,
   goalCount: 30,
   rewards: {},
+  stickerTips: DEFAULT_STICKER_TIPS.slice(),
   rewardClaims: {},
   logs: []
 };
+
+function normalizeStickerTipsList(rawTips) {
+  if (!Array.isArray(rawTips)) {
+    return DEFAULT_STICKER_TIPS.slice();
+  }
+  const list = [];
+  rawTips.forEach((item) => {
+    if (!item || typeof item !== 'object') return;
+    const text = String(item.text || '').trim();
+    const rawDelta = String(item.delta || '').trim();
+    if (!text) return;
+    let delta = rawDelta;
+    if (/^[+-]?\d+$/.test(rawDelta)) {
+      const n = Number(rawDelta);
+      delta = n > 0 ? `+${n}` : String(n);
+    }
+    list.push({ text, delta });
+  });
+  return list;
+}
 
 (function applyMilestonePinkSlotStyles() {
   const styleId = 'milestonePinkSlotCustomStyles';
@@ -886,6 +929,7 @@ function bindModalDragGuard(backdropEl) {
   );
 }
 
+bindModalDragGuard(stickerTipModal);
 bindModalDragGuard(rewardUnlockedModal);
 bindModalDragGuard(rewardModal);
 bindModalDragGuard(logsModal);
@@ -1369,6 +1413,13 @@ async function persistRewardPopupShownToDb(milestone) {
   }
 }
 
+function triggerDoubleShortVibrate() {
+  vibrateDevice(REWARD_UNLOCKED_VIBRATE_PATTERN);
+  setTimeout(() => {
+    vibrateDevice(65);
+  }, 190);
+}
+
 function showNextRewardUnlockedPopup() {
   if (!rewardUnlockedModal || !rewardUnlockedTitle || !rewardUnlockedGif) return;
   if (rewardUnlockQueue.length === 0) return;
@@ -1394,7 +1445,7 @@ function showNextRewardUnlockedPopup() {
   rewardUnlockedModal.style.display = 'flex';
   void rewardUnlockedModal.offsetWidth;
   restartGifLoop(rewardUnlockedGif, GIFT_UNLOCKED_GIF_SRC, true);
-  vibrateDevice(REWARD_UNLOCKED_VIBRATE_PATTERN);
+  triggerDoubleShortVibrate();
 }
 
 function closeRewardUnlockedPopup() {
@@ -1446,6 +1497,7 @@ function buildNextRewardHintText(count, safeGoal, rewards, rewardClaims) {
 }
 
 function getModalElement(type) {
+  if (type === 'stickerTip') return stickerTipModal;
   if (type === 'reward') return rewardModal;
   if (type === 'logs') return logsModal;
   if (type === 'logout') return logoutModal;
@@ -1715,6 +1767,9 @@ function enterBoardView(session, data, options = {}) {
     stickers: nextStickers,
     goalCount: Number(data.goalCount) || 30,
     rewards: data.rewards || {},
+    stickerTips: Array.isArray(data.stickerTips)
+      ? normalizeStickerTipsList(data.stickerTips)
+      : DEFAULT_STICKER_TIPS.slice(),
     rewardClaims: normalizeRewardClaimsMap(data.rewardClaims),
     logs: data.logs || []
   };
@@ -2256,6 +2311,9 @@ async function refreshMyBoard() {
       const nextCount = Math.max(0, Number(data.student && data.student.stickers) || 0);
       const nextGoalCount = Number(data.goalCount) || 30;
       const nextRewards = data.rewards || {};
+      const nextStickerTips = Array.isArray(data.stickerTips)
+        ? normalizeStickerTipsList(data.stickerTips)
+        : currentState.stickerTips;
       const nextRewardClaims = normalizeRewardClaimsMap(data.rewardClaims);
       const nextLogs = data.logs || [];
 
@@ -2280,6 +2338,7 @@ async function refreshMyBoard() {
         stickers: nextCount,
         goalCount: nextGoalCount,
         rewards: nextRewards,
+        stickerTips: nextStickerTips,
         rewardClaims: nextRewardClaims,
         logs: nextLogs
       };
@@ -2325,6 +2384,37 @@ async function refreshMyBoard() {
   } finally {
     setRefreshButtonSpinning(false);
   }
+}
+
+function renderStickerTipList(tips) {
+  if (!stickerTipList) return;
+  stickerTipList.innerHTML = '';
+
+  const list = Array.isArray(tips) ? tips : DEFAULT_STICKER_TIPS;
+  if (list.length === 0) {
+    stickerTipList.innerHTML = '<li class="tip-item"><span class="tip-item-text">등록된 안내 항목이 없어요.</span></li>';
+    return;
+  }
+
+  list.forEach((item) => {
+    const rawDelta = String(item.delta || '').trim();
+    const isMinus = rawDelta.startsWith('-');
+    const isPlus = rawDelta.startsWith('+');
+    const pillClass = isMinus ? 'minus' : (isPlus ? 'plus' : 'neutral');
+
+    const li = document.createElement('li');
+    li.className = `tip-item${isMinus ? ' is-minus' : ''}`;
+    li.innerHTML = `
+      <span class="tip-item-text">${escapeHtml(item.text)}</span>
+      ${rawDelta ? `<span class="tip-delta-pill ${pillClass}">${escapeHtml(rawDelta)}</span>` : ''}
+    `;
+    stickerTipList.appendChild(li);
+  });
+}
+
+function openStickerTipPopup() {
+  renderStickerTipList(currentState.stickerTips);
+  openModalWithAnimation('stickerTip');
 }
 
 function renderLogsList(logs) {
@@ -2556,6 +2646,18 @@ function openLogsPopup() {
 if (miniCharEl) {
   miniCharEl.addEventListener('pointerdown', onMiniCharPressed);
   miniCharEl.addEventListener('click', onMiniCharPressed);
+}
+
+if (stickerTipBtn) {
+  stickerTipBtn.addEventListener('click', openStickerTipPopup);
+}
+if (closeStickerTipModalBtn) {
+  closeStickerTipModalBtn.addEventListener('click', () => closeModalWithAnimation('stickerTip', true));
+}
+if (stickerTipModal) {
+  stickerTipModal.addEventListener('click', (e) => {
+    if (e.target === stickerTipModal) closeModalWithAnimation('stickerTip', true);
+  });
 }
 
 if (confirmRewardUnlockedBtn) {
