@@ -1265,10 +1265,33 @@ function getOwnedRewardsList() {
   return ownedList;
 }
 
+function findUnshownAchievedRewards(count, rewards, rewardClaims) {
+  const safeCount = Math.max(0, Number(count) || 0);
+  if (safeCount < 10) return [];
+
+  const claims = normalizeRewardClaimsMap(rewardClaims);
+  const maxMilestone = Math.max(10, Math.floor(safeCount / 10) * 10);
+  const unshown = [];
+
+  for (let m = 10; m <= maxMilestone; m += 10) {
+    const info = getClaimInfoForMilestone(m, safeCount, rewards, claims);
+    if (info.achieved && !info.popupShown) {
+      unshown.push({
+        milestone: m,
+        rewardTitle: info.rewardTitle || `${m}개 달성 상품`
+      });
+    }
+  }
+
+  return unshown;
+}
+
 function findNewlyUnlockedOnRefresh(prevCount, nextCount, rewards, rewardClaims) {
   const safePrev = Math.max(0, Number(prevCount) || 0);
   const safeNext = Math.max(0, Number(nextCount) || 0);
-  if (safeNext <= safePrev) return [];
+  if (safeNext <= safePrev) {
+    return findUnshownAchievedRewards(safeNext, rewards, rewardClaims);
+  }
 
   const claims = normalizeRewardClaimsMap(rewardClaims);
   const startMilestone = Math.max(10, (Math.floor(safePrev / 10) + 1) * 10);
@@ -1285,6 +1308,10 @@ function findNewlyUnlockedOnRefresh(prevCount, nextCount, rewards, rewardClaims)
         rewardTitle: info.rewardTitle || `${m}개 달성 상품`
       });
     }
+  }
+
+  if (unlocked.length === 0) {
+    return findUnshownAchievedRewards(safeNext, rewards, claims);
   }
 
   return unlocked;
@@ -1648,7 +1675,8 @@ function enterBoardView(session, data, options = {}) {
     showWelcomeToast = false,
     animateSlideUp = false,
     fadeInFromRestoring = false,
-    isFreshLogin = false
+    isFreshLogin = false,
+    pendingUnlockRewards = []
   } = options;
 
   if (isFreshLogin) {
@@ -1684,6 +1712,9 @@ function enterBoardView(session, data, options = {}) {
     updateAllRewardPreviewsMarquee();
     if (showWelcomeToast && data.student && data.student.name) {
       showToast(`${data.student.name} 학생 환영합니다!`, 3000);
+    }
+    if (Array.isArray(pendingUnlockRewards) && pendingUnlockRewards.length > 0) {
+      enqueueRewardUnlockedPopups(pendingUnlockRewards);
     }
   };
 
@@ -1819,11 +1850,19 @@ async function restoreSessionOnBoot() {
     });
 
     if (data.status === 'success') {
+      const restoredCount = Math.max(0, Number(data.student && data.student.stickers) || 0);
+      const unshownRewards = findUnshownAchievedRewards(
+        restoredCount,
+        data.rewards || {},
+        data.rewardClaims || {}
+      );
+
       enterBoardView(saved, data, {
         showWelcomeToast: false,
         animateSlideUp: false,
         fadeInFromRestoring: true,
-        isFreshLogin: true
+        isFreshLogin: true,
+        pendingUnlockRewards: unshownRewards
       });
     } else {
       clearPersistentSession();
