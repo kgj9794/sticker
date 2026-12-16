@@ -152,10 +152,20 @@
           <div class="grid-16-9-2col">
             <div class="panel-card">
               <h3>목표 스티커 개수 설정</h3>
-              <p class="helper-text">10개 단위로 최소 10개부터 최대 100개까지 설정할 수 있습니다.</p>
+              <p class="helper-text">10개 단위로 최소 10개부터 최대 100개까지 선택하면 바로 저장됩니다.</p>
               <form id="goalForm" class="inline-form">
-                <input type="number" id="goalInput" min="10" max="100" step="10" value="30" required />
-                <button type="submit" class="btn-ribbon">목표 저장</button>
+                <select id="goalInput" aria-label="목표 스티커 개수 선택" required>
+                  <option value="10">10개</option>
+                  <option value="20">20개</option>
+                  <option value="30" selected>30개</option>
+                  <option value="40">40개</option>
+                  <option value="50">50개</option>
+                  <option value="60">60개</option>
+                  <option value="70">70개</option>
+                  <option value="80">80개</option>
+                  <option value="90">90개</option>
+                  <option value="100">100개</option>
+                </select>
               </form>
             </div>
 
