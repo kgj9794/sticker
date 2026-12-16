@@ -5,6 +5,7 @@ const SESSION_DURATION_MS = 60 * 60 * 1000; // 로그인 유지 및 미동작 �
 const AUTH_STORAGE_KEY = 'mymelody_admin_session_v1';
 const CATEGORY_ORDER = ['rewards', 'tips', 'students', 'danger'];
 const TOAST_DURATION_MS = 3000; // 모든 토스트 알림 3초 유지
+const GOAL_OPTIONS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 
 let adminPassword = '';
 let sessionExpiresAt = 0;
@@ -16,6 +17,7 @@ let goalCount = 30;
 let rewards = {};
 let lastAdminRefreshedAt = '';
 let countdownInterval = null;
+let isSavingGoal = false;
 
 const LOADING_GIFS = [
   'loading1.gif',
@@ -83,6 +85,19 @@ const deleteAllStudentsBtn = document.getElementById('deleteAllStudentsBtn');
 
 const toast = document.getElementById('toast');
 
+function normalizeGoalValue(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 30;
+  const clamped = Math.min(100, Math.max(10, Math.round(num / 10) * 10));
+  return GOAL_OPTIONS.includes(clamped) ? clamped : 30;
+}
+
+function syncGoalSelectValue(val) {
+  if (!goalInput) return;
+  const normalized = normalizeGoalValue(val);
+  goalInput.value = String(normalized);
+}
+
 function persistAdminSession(pw) {
   const expiresAt = Date.now() + SESSION_DURATION_MS;
   sessionExpiresAt = expiresAt;
@@ -138,8 +153,8 @@ function updateSessionCountdownDisplay() {
   }
   const remainingMs = sessionExpiresAt - Date.now();
   if (remainingMs <= 0) {
-    sessionCountdownText.textContent = '0분 0초 뒤 로그아웃 됩니다.';
-    logout('1시간 동안 동작이 없어 자동 로그아웃되었습니다.');
+    sessionCountdownText.textContent = '60분 0초 뒤 로그아웃 됩니다.';
+    logout();
     return;
   }
   const totalSeconds = Math.ceil(remainingMs / 1000);
@@ -149,10 +164,15 @@ function updateSessionCountdownDisplay() {
 }
 
 function startSessionCountdown(expiresAt = Date.now() + SESSION_DURATION_MS) {
-  sessionExpiresAt = expiresAt;
   clearInterval(countdownInterval);
+  countdownInterval = null;
+  if (!adminPassword) {
+    sessionExpiresAt = 0;
+    updateSessionCountdownDisplay();
+    return;
+  }
+  sessionExpiresAt = Number(expiresAt) || (Date.now() + SESSION_DURATION_MS);
   updateSessionCountdownDisplay();
-  if (!adminPassword) return;
   countdownInterval = setInterval(updateSessionCountdownDisplay, 1000);
 }
 
@@ -311,10 +331,9 @@ function formatNowKorean(date = new Date()) {
 }
 
 function resetInactivityTimer() {
-  if (!adminPassword) return;
-  const session = readValidAdminSession();
-  if (!session) {
-    logout('1시간 동안 동작이 없어 자동 로그아웃되었습니다.');
+  if (!adminPassword || dashboardSection.classList.contains('hidden')) return;
+  if (!sessionExpiresAt || Date.now() >= sessionExpiresAt) {
+    logout();
     return;
   }
   const nextExpiresAt = persistAdminSession(adminPassword);
@@ -569,6 +588,8 @@ if (backToCategoriesBtn) {
 
 async function enterDashboardWithPassword(pw, options = {}) {
   const { isFreshLogin = false, presetExpiresAt = null } = options;
+  clearInterval(countdownInterval);
+  countdownInterval = null;
   adminPassword = pw;
   if (passwordInput) passwordInput.value = '';
 
@@ -586,11 +607,17 @@ async function enterDashboardWithPassword(pw, options = {}) {
     adminPassword = '';
     clearAdminSession();
     clearInterval(countdownInterval);
+    countdownInterval = null;
+    updateSessionCountdownDisplay();
     animateLoginSectionIn();
     return false;
   }
 
-  const expiresAt = presetExpiresAt || persistAdminSession(pw);
+  const expiresAt = isFreshLogin
+    ? persistAdminSession(pw)
+    : (presetExpiresAt && Number(presetExpiresAt) > Date.now()
+        ? Number(presetExpiresAt)
+        : persistAdminSession(pw));
   sessionExpiresAt = expiresAt;
   if (dashboardSection) dashboardSection.classList.remove('hidden');
   window.history.replaceState({ adminDepth: 'hub', category: null }, '', '#menu');
@@ -640,8 +667,10 @@ function logout(msg) {
   countdownInterval = null;
   if (toast) toast.classList.add('hidden');
   adminPassword = '';
+  sessionExpiresAt = 0;
   activeCategory = null;
   lastAdminRefreshedAt = '';
+  if (loginForm) loginForm.reset();
   updateSessionCountdownDisplay();
   if (dashboardSection) dashboardSection.classList.add('hidden');
   animateLoginSectionIn();
@@ -679,9 +708,9 @@ async function loadAdminData(showRefreshToast = false) {
             }))
             .filter(t => t.text)
         : [];
-      goalCount = Number(res.goalCount) || 30;
+      goalCount = normalizeGoalValue(res.goalCount);
       rewards = res.rewards && typeof res.rewards === 'object' ? res.rewards : {};
-      if (goalInput) goalInput.value = goalCount;
+      syncGoalSelectValue(goalCount);
 
       syncHubSummary();
       renderMilestoneInputs();
@@ -742,14 +771,38 @@ function renderMilestoneInputs() {
   }
 }
 
-if (goalForm) {
-  goalForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const newGoal = Number(goalInput.value);
-    await saveAndSyncLatest({
+async function handleGoalChangeImmediate() {
+  if (!goalInput || isSavingGoal) return;
+  const previousGoal = goalCount;
+  const newGoal = normalizeGoalValue(goalInput.value);
+  syncGoalSelectValue(newGoal);
+
+  if (newGoal === previousGoal) return;
+
+  isSavingGoal = true;
+  goalInput.disabled = true;
+  try {
+    const ok = await saveAndSyncLatest({
       action: 'updateGoal',
       goalCount: newGoal
-    }, '목표 스티커 개수가 저장되었습니다.');
+    }, `목표 스티커 개수가 ${newGoal}개로 저장되었습니다.`);
+    if (!ok) {
+      syncGoalSelectValue(previousGoal);
+    }
+  } finally {
+    isSavingGoal = false;
+    goalInput.disabled = false;
+  }
+}
+
+if (goalInput) {
+  goalInput.addEventListener('change', handleGoalChangeImmediate);
+}
+
+if (goalForm) {
+  goalForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    handleGoalChangeImmediate();
   });
 }
 
