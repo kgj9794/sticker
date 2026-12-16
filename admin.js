@@ -6,12 +6,15 @@ const AUTH_STORAGE_KEY = 'mymelody_admin_session_v1';
 const CATEGORY_ORDER = ['students', 'stickers', 'danger'];
 const TOAST_DURATION_MS = 3000; // 모든 토스트 알림 3초 유지
 const GOAL_OPTIONS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+const HEADER_FADE_SCROLL_THRESHOLD = 24;
 
 let adminPassword = '';
 let sessionExpiresAt = 0;
 let activeCategory = null; // null이면 3개 카테고리 선택 화면 표시
 let pendingStudents = [];
 let approvedStudents = [];
+let selectedPendingUsernames = new Set();
+let pendingSearchQuery = '';
 let stickerTips = [];
 let goalCount = 30;
 let rewards = {};
@@ -32,6 +35,7 @@ let loadingDotsTimer = null;
 let loadingHideTimer = null;
 let loginDotsTimer = null;
 let isHandlingPopState = false;
+let scrollFadeRafId = null;
 
 const loginSection = document.getElementById('loginSection');
 const loadingOverlay = document.getElementById('loadingOverlay');
@@ -41,11 +45,13 @@ const dashboardSection = document.getElementById('dashboardSection');
 const loginForm = document.getElementById('loginForm');
 const passwordInput = document.getElementById('passwordInput');
 const loginSubmitBtn = loginForm ? loginForm.querySelector('button[type="submit"]') : null;
+const refreshBtn = document.getElementById('refreshBtn');
 const logoutBtn = document.getElementById('logoutBtn');
 const sessionCountdownText = document.getElementById('sessionCountdownText');
 
 const categoryHubSection = document.getElementById('categoryHubSection');
 const categoryDetailWrapper = document.getElementById('categoryDetailWrapper');
+const stickyDetailBar = document.querySelector('.sticky-detail-bar');
 const stickyTitleSlot = document.getElementById('stickyTitleSlot');
 const backToCategoriesBtn = document.getElementById('backToCategoriesBtn');
 const hubCards = document.querySelectorAll('.hub-card[data-category]');
@@ -79,6 +85,11 @@ const tipsList = document.getElementById('tipsList');
 const globalReason = document.getElementById('globalReason');
 const pendingCount = document.getElementById('pendingCount');
 const approvedCount = document.getElementById('approvedCount');
+const pendingSearchInput = document.getElementById('pendingSearchInput');
+const selectAllPendingBtn = document.getElementById('selectAllPendingBtn');
+const approveSelectedPendingBtn = document.getElementById('approveSelectedPendingBtn');
+const rejectSelectedPendingBtn = document.getElementById('rejectSelectedPendingBtn');
+const pendingSelectedCount = document.getElementById('pendingSelectedCount');
 const pendingList = document.getElementById('pendingList');
 const approvedList = document.getElementById('approvedList');
 
@@ -86,6 +97,32 @@ const dangerStudentList = document.getElementById('dangerStudentList');
 const deleteAllStudentsBtn = document.getElementById('deleteAllStudentsBtn');
 
 const toast = document.getElementById('toast');
+
+function setCategoryHeaderFaded(shouldFade) {
+  if (stickyTitleSlot) {
+    stickyTitleSlot.classList.toggle('is-header-faded', Boolean(shouldFade));
+  }
+  if (stickyDetailBar) {
+    stickyDetailBar.classList.toggle('is-header-faded', Boolean(shouldFade));
+  }
+}
+
+function syncCategoryHeaderByScroll() {
+  if (!activeCategory || !dashboardSection || dashboardSection.classList.contains('hidden')) {
+    setCategoryHeaderFaded(false);
+    return;
+  }
+  const currentScrollY = window.scrollY || window.pageYOffset || 0;
+  setCategoryHeaderFaded(currentScrollY > HEADER_FADE_SCROLL_THRESHOLD);
+}
+
+window.addEventListener('scroll', () => {
+  if (scrollFadeRafId !== null) return;
+  scrollFadeRafId = requestAnimationFrame(() => {
+    scrollFadeRafId = null;
+    syncCategoryHeaderByScroll();
+  });
+}, { passive: true });
 
 function setLastRefreshedTimeText(timeText) {
   const safeText = timeText || '-';
@@ -195,7 +232,7 @@ function updateSessionCountdownDisplay() {
   const remainingMs = sessionExpiresAt - Date.now();
   if (remainingMs <= 0) {
     sessionCountdownText.textContent = '60분 0초 뒤 로그아웃 됩니다.';
-    logout();
+    logout('', { skipConfirm: true });
     return;
   }
   const totalSeconds = Math.ceil(remainingMs / 1000);
@@ -374,7 +411,7 @@ function formatNowKorean(date = new Date()) {
 function resetInactivityTimer() {
   if (!adminPassword || dashboardSection.classList.contains('hidden')) return;
   if (!sessionExpiresAt || Date.now() >= sessionExpiresAt) {
-    logout();
+    logout('', { skipConfirm: true });
     return;
   }
   const nextExpiresAt = persistAdminSession(adminPassword);
@@ -431,7 +468,7 @@ async function saveAndSyncLatest(mutationPayload, fallbackSuccessMsg = '저장�
     }
 
     if (res.status === 'unauthorized') {
-      logout(res.message || '인증이 만료되었습니다.');
+      logout(res.message || '인증이 만료되었습니다.', { skipConfirm: true });
       return false;
     }
 
@@ -456,7 +493,6 @@ async function saveAndSyncLatest(mutationPayload, fallbackSuccessMsg = '저장�
 function syncStickyCategoryHeader(categoryKey) {
   if (!stickyTitleSlot) return;
 
-  // 기존에 stickyTitleSlot에 있던 헤더를 원래 패널로 돌려보냄
   const currentHeaderRow = stickyTitleSlot.querySelector('.category-header-row');
   if (currentHeaderRow) {
     const ownerKey = currentHeaderRow.dataset.ownerCategory;
@@ -473,9 +509,7 @@ function syncStickyCategoryHeader(categoryKey) {
   }
 }
 
-/* 브라우저 히스토리 & 뎁스 전환 제어
-   - 최초 메뉴(#menu)에서 카테고리로 진입 시 pushState로 1뎁스 기록
-   - 상세 화면 상단에서 다른 카테고리로 전환 시 replaceState로 1뎁스 유지(뒤로가기 시 바로 최초 메뉴로 복귀) */
+/* 브라우저 히스토리 & 뎁스 전환 제어 */
 function applyCategoryView(categoryKey, options = {}) {
   const {
     pushHistory = false,
@@ -484,6 +518,8 @@ function applyCategoryView(categoryKey, options = {}) {
     direction = null,
     animateTarget = null
   } = options;
+
+  setCategoryHeaderFaded(false);
 
   if (!categoryKey) {
     activeCategory = null;
@@ -555,7 +591,10 @@ function applyCategoryView(categoryKey, options = {}) {
   if (scrollTop) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
-  requestAnimationFrame(updateMarqueeOverflow);
+  requestAnimationFrame(() => {
+    updateMarqueeOverflow();
+    syncCategoryHeaderByScroll();
+  });
 }
 
 function openCategoryFromHub(categoryKey) {
@@ -571,7 +610,6 @@ function switchCategoryFromTopBar(targetCategory) {
   if (!targetCategory || targetCategory === activeCategory) return;
   const fromIdx = CATEGORY_ORDER.indexOf(activeCategory);
   const toIdx = CATEGORY_ORDER.indexOf(targetCategory);
-  // 오른쪽 카테고리로 가면 좌->우(forward), 왼쪽 카테고리로 가면 우->좌(backward)
   const direction = toIdx > fromIdx ? 'forward' : 'backward';
 
   applyCategoryView(targetCategory, {
@@ -712,7 +750,13 @@ if (loginForm) {
   });
 }
 
-function logout(msg) {
+function logout(msg, options = {}) {
+  const { skipConfirm = false } = options;
+  if (!skipConfirm && adminPassword && !dashboardSection.classList.contains('hidden')) {
+    const confirmed = confirm('정말 로그아웃 하시겠습니까?');
+    if (!confirmed) return;
+  }
+
   hideLoadingScreen();
   setLoginSubmitting(false);
   clearAdminSession();
@@ -721,7 +765,11 @@ function logout(msg) {
   if (toast) toast.classList.add('hidden');
   adminPassword = '';
   sessionExpiresAt = 0;
+  selectedPendingUsernames.clear();
+  pendingSearchQuery = '';
+  if (pendingSearchInput) pendingSearchInput.value = '';
   activeCategory = null;
+  setCategoryHeaderFaded(false);
   syncStickyCategoryHeader(null);
   lastAdminRefreshedAt = '';
   setLastRefreshedTimeText('-');
@@ -733,6 +781,22 @@ function logout(msg) {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
   }
   if (msg) alert(msg);
+}
+
+if (refreshBtn) {
+  refreshBtn.addEventListener('click', async () => {
+    if (!adminPassword || refreshBtn.disabled) return;
+    refreshBtn.disabled = true;
+    refreshBtn.classList.add('is-spinning');
+    showLoadingScreen();
+    try {
+      await loadAdminData(true);
+    } finally {
+      hideLoadingScreen();
+      refreshBtn.classList.remove('is-spinning');
+      refreshBtn.disabled = false;
+    }
+  });
 }
 
 if (logoutBtn) {
@@ -753,6 +817,10 @@ async function loadAdminData(showRefreshToast = false) {
 
       pendingStudents = Array.isArray(res.pendingStudents) ? res.pendingStudents : [];
       approvedStudents = Array.isArray(res.approvedStudents) ? res.approvedStudents : [];
+      const validPendingSet = new Set(pendingStudents.map(s => String(s.username)));
+      selectedPendingUsernames = new Set(
+        Array.from(selectedPendingUsernames).filter(u => validPendingSet.has(u))
+      );
       stickerTips = Array.isArray(res.stickerTips)
         ? res.stickerTips
             .map(t => ({
@@ -776,7 +844,7 @@ async function loadAdminData(showRefreshToast = false) {
       return true;
     } else if (res && res.status === 'unauthorized') {
       if (toast) toast.classList.add('hidden');
-      logout(res.message || '관리자 인증이 필요합니다.');
+      logout(res.message || '관리자 인증이 필요합니다.', { skipConfirm: true });
       return false;
     } else {
       if (toast) toast.classList.add('hidden');
@@ -972,36 +1040,203 @@ if (saveTipsBtn) {
   });
 }
 
+function getFilteredPendingStudents() {
+  const query = pendingSearchQuery.trim().toLowerCase();
+  if (!query) return pendingStudents;
+  return pendingStudents.filter(s => {
+    const nameMatch = String(s.name || '').toLowerCase().includes(query);
+    const idMatch = String(s.username || '').toLowerCase().includes(query);
+    return nameMatch || idMatch;
+  });
+}
+
+function syncPendingSelectionUI(filteredStudents = getFilteredPendingStudents()) {
+  const selectedCount = selectedPendingUsernames.size;
+
+  if (pendingSelectedCount) {
+    pendingSelectedCount.textContent = `선택 ${selectedCount}명`;
+  }
+  if (selectAllPendingBtn) {
+    if (filteredStudents.length === 0) {
+      selectAllPendingBtn.disabled = true;
+      selectAllPendingBtn.textContent = '모두 선택';
+    } else {
+      selectAllPendingBtn.disabled = false;
+      const allFilteredSelected = filteredStudents.every(s => selectedPendingUsernames.has(String(s.username)));
+      selectAllPendingBtn.textContent = allFilteredSelected ? '선택 해제' : '모두 선택';
+    }
+  }
+  const hasSelection = selectedCount > 0;
+  if (approveSelectedPendingBtn) {
+    approveSelectedPendingBtn.classList.toggle('hidden', !hasSelection);
+  }
+  if (rejectSelectedPendingBtn) {
+    rejectSelectedPendingBtn.classList.toggle('hidden', !hasSelection);
+  }
+}
+
+window.togglePendingStudentSelect = function(username, checked) {
+  const key = String(username || '');
+  if (!key) return;
+  if (checked) {
+    selectedPendingUsernames.add(key);
+  } else {
+    selectedPendingUsernames.delete(key);
+  }
+  renderPendingList();
+};
+
+if (pendingSearchInput) {
+  pendingSearchInput.addEventListener('input', (e) => {
+    pendingSearchQuery = e.target.value || '';
+    renderPendingList();
+  });
+}
+
+if (selectAllPendingBtn) {
+  selectAllPendingBtn.addEventListener('click', () => {
+    const filtered = getFilteredPendingStudents();
+    if (filtered.length === 0) return;
+
+    const allFilteredSelected = filtered.every(s => selectedPendingUsernames.has(String(s.username)));
+    if (allFilteredSelected) {
+      filtered.forEach(s => selectedPendingUsernames.delete(String(s.username)));
+    } else {
+      filtered.forEach(s => selectedPendingUsernames.add(String(s.username)));
+    }
+    renderPendingList();
+  });
+}
+
+async function processSelectedPendingDecision(decision) {
+  const targets = Array.from(selectedPendingUsernames);
+  if (targets.length === 0) return;
+
+  const isApprove = decision === 'APPROVE';
+  const actionLabel = isApprove ? '승인' : '거절';
+  const confirmed = confirm(`선택한 학생 ${targets.length}명을 일괄 ${actionLabel} 처리할까요?`);
+  if (!confirmed) return;
+
+  if (approveSelectedPendingBtn) approveSelectedPendingBtn.disabled = true;
+  if (rejectSelectedPendingBtn) rejectSelectedPendingBtn.disabled = true;
+  if (selectAllPendingBtn) selectAllPendingBtn.disabled = true;
+
+  showLoadingScreen();
+  try {
+    let successCount = 0;
+    for (const username of targets) {
+      const res = await callApi({
+        action: 'setStudentApproval',
+        username,
+        decision,
+        password: adminPassword
+      });
+
+      if (!res || typeof res !== 'object') {
+        throw new Error('응답 데이터를 읽을 수 없습니다.');
+      }
+
+      if (res.status === 'unauthorized') {
+        logout(res.message || '인증이 만료되었습니다.', { skipConfirm: true });
+        return;
+      }
+
+      if (res.status !== 'success') {
+        alert(res.message || `${username} 계정의 ${actionLabel}에 실패했습니다.`);
+        break;
+      }
+
+      successCount += 1;
+      selectedPendingUsernames.delete(username);
+    }
+
+    await loadAdminData(false);
+    if (successCount > 0) {
+      showToast(
+        isApprove
+          ? `선택한 학생 ${successCount}명의 계정이 승인되었습니다.`
+          : `선택한 학생 ${successCount}명의 계정이 거절되었습니다.`,
+        TOAST_DURATION_MS
+      );
+    }
+  } catch (err) {
+    console.error(err);
+    alert(err.message || `일괄 ${actionLabel} 중 오류가 발생했습니다.`);
+  } finally {
+    hideLoadingScreen();
+    if (approveSelectedPendingBtn) approveSelectedPendingBtn.disabled = false;
+    if (rejectSelectedPendingBtn) rejectSelectedPendingBtn.disabled = false;
+    syncPendingSelectionUI();
+  }
+}
+
+if (approveSelectedPendingBtn) {
+  approveSelectedPendingBtn.addEventListener('click', () => {
+    if (approveSelectedPendingBtn.disabled) return;
+    processSelectedPendingDecision('APPROVE');
+  });
+}
+
+if (rejectSelectedPendingBtn) {
+  rejectSelectedPendingBtn.addEventListener('click', () => {
+    if (rejectSelectedPendingBtn.disabled) return;
+    processSelectedPendingDecision('REJECT');
+  });
+}
+
+function renderPendingList() {
+  if (!pendingList) return;
+  const filtered = getFilteredPendingStudents();
+  syncPendingSelectionUI(filtered);
+
+  pendingList.innerHTML = '';
+  if (pendingStudents.length === 0) {
+    pendingList.innerHTML = '<p class="empty-msg">승인 대기 중인 학생 계정이 없습니다.</p>';
+    return;
+  }
+
+  if (filtered.length === 0) {
+    pendingList.innerHTML = '<p class="empty-msg">조회 조건에 일치하는 학생이 없습니다.</p>';
+    return;
+  }
+
+  filtered.forEach(s => {
+    const uname = String(s.username || '');
+    const isChecked = selectedPendingUsernames.has(uname);
+    const row = document.createElement('div');
+    row.className = `item-row${isChecked ? ' is-checked' : ''}`;
+    row.innerHTML = `
+      <div class="item-meta">
+        <div class="item-title-line">
+          <label class="pending-check-label">
+            <input
+              type="checkbox"
+              class="pending-checkbox"
+              ${isChecked ? 'checked' : ''}
+              onchange="togglePendingStudentSelect('${escapeJs(uname)}', this.checked)"
+              aria-label="${escapeHtml(s.name)} 선택"
+            />
+            <span class="item-name">${escapeHtml(s.name)}</span>
+          </label>
+          <span class="item-id">@${escapeHtml(uname)}</span>
+        </div>
+        <span class="item-sub">신청일: ${escapeHtml(s.createdAt)}</span>
+      </div>
+      <div class="action-group">
+        <button type="button" class="btn-action btn-approve" onclick="decideApproval('${escapeJs(uname)}', 'APPROVE')">승인</button>
+        <button type="button" class="btn-action btn-reject" onclick="decideApproval('${escapeJs(uname)}', 'REJECT')">거절</button>
+      </div>
+    `;
+    pendingList.appendChild(row);
+  });
+}
+
 /* 1. 학생 관련 & 3. Danger Zone 렌더링 */
 function renderAll() {
   if (pendingCount) pendingCount.textContent = pendingStudents.length;
   if (approvedCount) approvedCount.textContent = approvedStudents.length;
 
-  if (pendingList) {
-    pendingList.innerHTML = '';
-    if (pendingStudents.length === 0) {
-      pendingList.innerHTML = '<p class="empty-msg">승인 대기 중인 학생 계정이 없습니다.</p>';
-    } else {
-      pendingStudents.forEach(s => {
-        const row = document.createElement('div');
-        row.className = 'item-row';
-        row.innerHTML = `
-          <div class="item-meta">
-            <div class="item-title-line">
-              <span class="item-name">${escapeHtml(s.name)}</span>
-              <span class="item-id">@${escapeHtml(s.username)}</span>
-            </div>
-            <span class="item-sub">신청일: ${escapeHtml(s.createdAt)}</span>
-          </div>
-          <div class="action-group">
-            <button type="button" class="btn-action btn-approve" onclick="decideApproval('${escapeJs(s.username)}', 'APPROVE')">승인</button>
-            <button type="button" class="btn-action btn-reject" onclick="decideApproval('${escapeJs(s.username)}', 'REJECT')">거절</button>
-          </div>
-        `;
-        pendingList.appendChild(row);
-      });
-    }
-  }
+  renderPendingList();
 
   if (approvedList) {
     approvedList.innerHTML = '';
