@@ -3,13 +3,13 @@ const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxP3PiboebyqRkl
 const API_TIMEOUT_MS = 20000;
 const SESSION_DURATION_MS = 60 * 60 * 1000; // 로그인 유지 및 미동작 자동 로그아웃 기준: 1시간
 const AUTH_STORAGE_KEY = 'mymelody_admin_session_v1';
-const CATEGORY_ORDER = ['rewards', 'tips', 'students', 'danger'];
+const CATEGORY_ORDER = ['students', 'stickers', 'danger'];
 const TOAST_DURATION_MS = 3000; // 모든 토스트 알림 3초 유지
 const GOAL_OPTIONS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 
 let adminPassword = '';
 let sessionExpiresAt = 0;
-let activeCategory = null; // null이면 4개 카테고리 선택 화면 표시
+let activeCategory = null; // null이면 3개 카테고리 선택 화면 표시
 let pendingStudents = [];
 let approvedStudents = [];
 let stickerTips = [];
@@ -46,13 +46,13 @@ const sessionCountdownText = document.getElementById('sessionCountdownText');
 
 const categoryHubSection = document.getElementById('categoryHubSection');
 const categoryDetailWrapper = document.getElementById('categoryDetailWrapper');
+const stickyTitleSlot = document.getElementById('stickyTitleSlot');
 const backToCategoriesBtn = document.getElementById('backToCategoriesBtn');
 const hubCards = document.querySelectorAll('.hub-card[data-category]');
 const quickPills = document.querySelectorAll('.quick-pill[data-category]');
 const categoryPanels = {
-  rewards: document.getElementById('panel-rewards'),
-  tips: document.getElementById('panel-tips'),
   students: document.getElementById('panel-students'),
+  stickers: document.getElementById('panel-stickers'),
   danger: document.getElementById('panel-danger')
 };
 
@@ -61,7 +61,9 @@ const hubApprovedSummary = document.getElementById('hubApprovedSummary');
 const hubTipsSummary = document.getElementById('hubTipsSummary');
 const hubGoalSummary = document.getElementById('hubGoalSummary');
 
-const adminLastRefreshed = document.getElementById('adminLastRefreshed');
+const adminLastRefreshedWrap = document.getElementById('adminLastRefreshedWrap');
+const adminLastRefreshedTime = document.getElementById('adminLastRefreshedTime');
+const adminLastRefreshedClone = adminLastRefreshedWrap ? adminLastRefreshedWrap.querySelector('.marquee-clone') : null;
 const goalForm = document.getElementById('goalForm');
 const goalInput = document.getElementById('goalInput');
 const rewardsForm = document.getElementById('rewardsForm');
@@ -84,6 +86,45 @@ const dangerStudentList = document.getElementById('dangerStudentList');
 const deleteAllStudentsBtn = document.getElementById('deleteAllStudentsBtn');
 
 const toast = document.getElementById('toast');
+
+function setLastRefreshedTimeText(timeText) {
+  const safeText = timeText || '-';
+  if (adminLastRefreshedTime) {
+    adminLastRefreshedTime.textContent = safeText;
+  }
+  if (adminLastRefreshedClone) {
+    adminLastRefreshedClone.textContent = safeText;
+  }
+  requestAnimationFrame(updateMarqueeOverflow);
+}
+
+function updateMarqueeOverflow() {
+  if (!adminLastRefreshedWrap || !adminLastRefreshedTime) return;
+  const track = adminLastRefreshedWrap.querySelector('.marquee-track');
+  if (!track) return;
+
+  adminLastRefreshedWrap.classList.remove('is-marquee');
+  track.style.removeProperty('--marquee-distance');
+  track.style.removeProperty('--marquee-duration');
+
+  if (dashboardSection && dashboardSection.classList.contains('hidden')) return;
+
+  const viewportWidth = adminLastRefreshedWrap.clientWidth;
+  const textWidth = adminLastRefreshedTime.scrollWidth;
+
+  if (viewportWidth > 0 && textWidth > viewportWidth + 2) {
+    const gapPx = 28;
+    const distance = textWidth + gapPx;
+    const durationSec = Math.max(4.5, Math.min(18, distance / 42));
+    track.style.setProperty('--marquee-distance', `${distance}px`);
+    track.style.setProperty('--marquee-duration', `${durationSec.toFixed(2)}s`);
+    adminLastRefreshedWrap.classList.add('is-marquee');
+  }
+}
+
+window.addEventListener('resize', () => {
+  requestAnimationFrame(updateMarqueeOverflow);
+});
 
 function normalizeGoalValue(val) {
   const num = Number(val);
@@ -411,16 +452,24 @@ async function saveAndSyncLatest(mutationPayload, fallbackSuccessMsg = '저장�
   }
 }
 
-/* 뒤로가기(<) 버튼을 현재 열린 카테고리의 .category-header 바로 왼쪽에 배치 */
-function attachBackButtonToPanel(categoryKey) {
-  if (!backToCategoriesBtn || !categoryKey || !categoryPanels[categoryKey]) return;
-  const headerRow = categoryPanels[categoryKey].querySelector('.category-header-row');
-  if (!headerRow) return;
-  const headerEl = headerRow.querySelector('.category-header');
-  if (headerEl && backToCategoriesBtn.parentElement !== headerRow) {
-    headerRow.insertBefore(backToCategoriesBtn, headerEl);
-  } else if (headerEl && backToCategoriesBtn.nextElementSibling !== headerEl) {
-    headerRow.insertBefore(backToCategoriesBtn, headerEl);
+/* 현재 열린 카테고리의 제목(.category-header-row)을 고정 바(#stickyTitleSlot)에 배치 */
+function syncStickyCategoryHeader(categoryKey) {
+  if (!stickyTitleSlot) return;
+
+  // 기존에 stickyTitleSlot에 있던 헤더를 원래 패널로 돌려보냄
+  const currentHeaderRow = stickyTitleSlot.querySelector('.category-header-row');
+  if (currentHeaderRow) {
+    const ownerKey = currentHeaderRow.dataset.ownerCategory;
+    if (ownerKey && categoryPanels[ownerKey]) {
+      categoryPanels[ownerKey].insertBefore(currentHeaderRow, categoryPanels[ownerKey].firstChild);
+    }
+  }
+
+  if (!categoryKey || !categoryPanels[categoryKey]) return;
+  const targetHeaderRow = categoryPanels[categoryKey].querySelector('.category-header-row');
+  if (targetHeaderRow) {
+    targetHeaderRow.dataset.ownerCategory = categoryKey;
+    stickyTitleSlot.appendChild(targetHeaderRow);
   }
 }
 
@@ -438,6 +487,7 @@ function applyCategoryView(categoryKey, options = {}) {
 
   if (!categoryKey) {
     activeCategory = null;
+    syncStickyCategoryHeader(null);
     if (categoryDetailWrapper) categoryDetailWrapper.classList.add('hidden');
     if (categoryHubSection) {
       categoryHubSection.classList.remove('hidden');
@@ -464,12 +514,13 @@ function applyCategoryView(categoryKey, options = {}) {
     if (scrollTop) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+    requestAnimationFrame(updateMarqueeOverflow);
     return;
   }
 
   if (!categoryPanels[categoryKey]) return;
   activeCategory = categoryKey;
-  attachBackButtonToPanel(categoryKey);
+  syncStickyCategoryHeader(categoryKey);
 
   if (categoryHubSection) categoryHubSection.classList.add('hidden');
   if (categoryDetailWrapper) {
@@ -504,6 +555,7 @@ function applyCategoryView(categoryKey, options = {}) {
   if (scrollTop) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+  requestAnimationFrame(updateMarqueeOverflow);
 }
 
 function openCategoryFromHub(categoryKey) {
@@ -624,6 +676,7 @@ async function enterDashboardWithPassword(pw, options = {}) {
   applyCategoryView(null, { pushHistory: false, scrollTop: true });
   playLoginStaggerAnimation();
   startSessionCountdown(expiresAt);
+  requestAnimationFrame(updateMarqueeOverflow);
 
   if (isFreshLogin) {
     showToast('환영해요~ 수아쌤!', TOAST_DURATION_MS);
@@ -669,7 +722,9 @@ function logout(msg) {
   adminPassword = '';
   sessionExpiresAt = 0;
   activeCategory = null;
+  syncStickyCategoryHeader(null);
   lastAdminRefreshedAt = '';
+  setLastRefreshedTimeText('-');
   if (loginForm) loginForm.reset();
   updateSessionCountdownDisplay();
   if (dashboardSection) dashboardSection.classList.add('hidden');
@@ -694,9 +749,7 @@ async function loadAdminData(showRefreshToast = false) {
     if (res && res.status === 'success') {
       const doneTime = formatNowKorean();
       lastAdminRefreshedAt = doneTime;
-      if (adminLastRefreshed) {
-        adminLastRefreshed.textContent = `마지막 업데이트: ${doneTime}`;
-      }
+      setLastRefreshedTimeText(doneTime);
 
       pendingStudents = Array.isArray(res.pendingStudents) ? res.pendingStudents : [];
       approvedStudents = Array.isArray(res.approvedStudents) ? res.approvedStudents : [];
@@ -747,7 +800,7 @@ function formatDeltaValue(raw) {
   return str || '+1';
 }
 
-/* 1. 스티커 상품 관련 */
+/* 스티커 상품 설정 (2. 스티커 관련 내부) */
 function renderMilestoneInputs() {
   if (!rewardInputsContainer) return;
   const maxMilestone = Math.max(10, Math.ceil(goalCount / 10) * 10);
@@ -827,7 +880,7 @@ if (rewardsForm) {
   });
 }
 
-/* 2. 스티커 TIP! 관련 */
+/* 스티커 TIP! 관리 (2. 스티커 관련 내부) */
 function renderTips() {
   if (tipsCount) tipsCount.textContent = stickerTips.length;
   if (!tipsList) return;
@@ -919,7 +972,7 @@ if (saveTipsBtn) {
   });
 }
 
-/* 3. 학생 관련 & 4. Danger Zone 렌더링 */
+/* 1. 학생 관련 & 3. Danger Zone 렌더링 */
 function renderAll() {
   if (pendingCount) pendingCount.textContent = pendingStudents.length;
   if (approvedCount) approvedCount.textContent = approvedStudents.length;
