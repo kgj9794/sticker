@@ -4,7 +4,7 @@ const API_TIMEOUT_MS = 20000;
 const SESSION_DURATION_MS = 60 * 60 * 1000; // 로그인 유지 및 미동작 자동 로그아웃 기준: 1시간
 const AUTH_STORAGE_KEY = 'mymelody_admin_session_v1';
 const CATEGORY_ORDER = ['students', 'stickers', 'danger'];
-const TOAST_DURATION_MS = 3000; // 모든 토스트 알림 3초 유지
+const TOAST_DURATION_MS = 3000; // 모든 알림 3초 유지
 const GOAL_OPTIONS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const HEADER_FADE_SCROLL_THRESHOLD = 24;
 
@@ -21,6 +21,7 @@ let rewards = {};
 let lastAdminRefreshedAt = '';
 let countdownInterval = null;
 let isSavingGoal = false;
+let isBulkPendingRunning = false;
 
 const LOADING_GIFS = [
   'loading1.gif',
@@ -41,6 +42,7 @@ const loginSection = document.getElementById('loginSection');
 const loadingOverlay = document.getElementById('loadingOverlay');
 const loadingRandomImg = document.getElementById('loadingRandomImg');
 const loadingDotsText = document.getElementById('loadingDotsText');
+const statusToastStack = document.getElementById('statusToastStack');
 const dashboardSection = document.getElementById('dashboardSection');
 const loginForm = document.getElementById('loginForm');
 const passwordInput = document.getElementById('passwordInput');
@@ -97,6 +99,77 @@ const dangerStudentList = document.getElementById('dangerStudentList');
 const deleteAllStudentsBtn = document.getElementById('deleteAllStudentsBtn');
 
 const toast = document.getElementById('toast');
+
+/* 우측 상단 스택형 상태 알림바 관리 */
+function clearAllStatusStack() {
+  if (!statusToastStack) return;
+  statusToastStack.innerHTML = '';
+}
+
+function createStatusTask(pendingText) {
+  if (!statusToastStack) {
+    return {
+      update: () => {},
+      complete: () => {},
+      fail: () => {}
+    };
+  }
+
+  const item = document.createElement('div');
+  item.className = 'status-toast-item';
+
+  const indicator = document.createElement('span');
+  indicator.className = 'status-toast-indicator';
+  indicator.setAttribute('aria-hidden', 'true');
+
+  const title = document.createElement('span');
+  title.className = 'status-toast-title';
+  title.textContent = pendingText;
+
+  item.appendChild(indicator);
+  item.appendChild(title);
+  statusToastStack.appendChild(item);
+
+  let settled = false;
+
+  const dismissAfterDelay = (delayMs = TOAST_DURATION_MS) => {
+    setTimeout(() => {
+      if (!item.isConnected) return;
+      item.classList.add('is-leaving');
+      setTimeout(() => {
+        if (item.isConnected) {
+          item.remove();
+        }
+      }, 250);
+    }, delayMs);
+  };
+
+  return {
+    update(nextText) {
+      if (!settled && item.isConnected) {
+        title.textContent = nextText;
+      }
+    },
+    complete(doneText, delayMs = TOAST_DURATION_MS) {
+      if (settled) return;
+      settled = true;
+      if (!item.isConnected) return;
+      item.classList.remove('is-error');
+      item.classList.add('is-done');
+      title.textContent = doneText;
+      dismissAfterDelay(delayMs);
+    },
+    fail(errorText, delayMs = TOAST_DURATION_MS) {
+      if (settled) return;
+      settled = true;
+      if (!item.isConnected) return;
+      item.classList.remove('is-done');
+      item.classList.add('is-error');
+      title.textContent = errorText;
+      dismissAfterDelay(delayMs);
+    }
+  };
+}
 
 function setCategoryHeaderFaded(shouldFade) {
   if (stickyTitleSlot) {
@@ -302,9 +375,6 @@ function playLoginStaggerAnimation() {
   });
 }
 
-/* 뎁스/카테고리 전환 방향 애니메이션 적용
-   - 오른쪽 카테고리 / 다음 뎁스 이동: 왼쪽에서 오른쪽(forward)
-   - 왼쪽 카테고리 / 뒤로가기 이동: 오른쪽에서 왼쪽(backward) */
 function triggerDepthAnimation(targetEl, direction) {
   if (!targetEl) return;
   targetEl.classList.remove('anim-depth-forward', 'anim-depth-backward');
@@ -454,12 +524,27 @@ async function callApi(payload) {
   }
 }
 
-/* 변경사항 저장/반영 후 Loading 화면과 함께 최신 데이터 즉시 동기화 */
-async function saveAndSyncLatest(mutationPayload, fallbackSuccessMsg = '저장되었습니다.') {
-  showLoadingScreen();
+/* 화면을 막지 않고 우측 상단 스택 알림바로 진행/완료(3초 후 자동 사라짐) 처리 */
+async function runBackgroundTask(options = {}) {
+  const {
+    pendingText = '반영 중...',
+    doneText = '반영 완료!',
+    failText = '처리에 실패했습니다.',
+    requestPayload = {},
+    onBeforeStart = null,
+    onSuccess = null,
+    onAfterFinally = null
+  } = options;
+
+  if (typeof onBeforeStart === 'function') {
+    onBeforeStart();
+  }
+
+  const taskBanner = createStatusTask(pendingText);
+
   try {
     const res = await callApi({
-      ...mutationPayload,
+      ...requestPayload,
       password: adminPassword
     });
 
@@ -468,24 +553,34 @@ async function saveAndSyncLatest(mutationPayload, fallbackSuccessMsg = '저장�
     }
 
     if (res.status === 'unauthorized') {
+      taskBanner.fail('인증이 만료되었습니다.', TOAST_DURATION_MS);
       logout(res.message || '인증이 만료되었습니다.', { skipConfirm: true });
       return false;
     }
 
     if (res.status !== 'success') {
-      alert(res.message || '저장에 실패했습니다.');
+      const msg = res.message || failText;
+      taskBanner.fail(msg, TOAST_DURATION_MS);
       return false;
     }
 
-    await loadAdminData(false);
-    showToast(res.message || fallbackSuccessMsg, TOAST_DURATION_MS);
+    if (typeof onSuccess === 'function') {
+      await onSuccess(res);
+    }
+    await loadAdminData({ silent: true });
+
+    const finalDoneText = typeof doneText === 'function' ? doneText(res) : (res.message || doneText);
+    taskBanner.complete(finalDoneText, TOAST_DURATION_MS);
     return true;
   } catch (err) {
     console.error(err);
-    alert(err.message || '처리 중 오류가 발생했습니다.');
+    const errMsg = (err && err.message) || failText;
+    taskBanner.fail(errMsg, TOAST_DURATION_MS);
     return false;
   } finally {
-    hideLoadingScreen();
+    if (typeof onAfterFinally === 'function') {
+      onAfterFinally();
+    }
   }
 }
 
@@ -691,7 +786,7 @@ async function enterDashboardWithPassword(pw, options = {}) {
 
   showLoadingScreen();
 
-  const loaded = await loadAdminData(false);
+  const loaded = await loadAdminData({ silent: true });
   if (!loaded) {
     if (dashboardSection) dashboardSection.classList.add('hidden');
     adminPassword = '';
@@ -760,6 +855,7 @@ function logout(msg, options = {}) {
   hideLoadingScreen();
   setLoginSubmitting(false);
   clearAdminSession();
+  clearAllStatusStack();
   clearInterval(countdownInterval);
   countdownInterval = null;
   if (toast) toast.classList.add('hidden');
@@ -788,11 +884,15 @@ if (refreshBtn) {
     if (!adminPassword || refreshBtn.disabled) return;
     refreshBtn.disabled = true;
     refreshBtn.classList.add('is-spinning');
-    showLoadingScreen();
+    const taskBanner = createStatusTask('최신 정보 새로고침 중...');
     try {
-      await loadAdminData(true);
+      const ok = await loadAdminData({ silent: true });
+      if (ok) {
+        taskBanner.complete(`최신 정보 반영 완료 (${lastAdminRefreshedAt})`, TOAST_DURATION_MS);
+      } else {
+        taskBanner.fail('새로고침에 실패했습니다.', TOAST_DURATION_MS);
+      }
     } finally {
-      hideLoadingScreen();
       refreshBtn.classList.remove('is-spinning');
       refreshBtn.disabled = false;
     }
@@ -803,8 +903,9 @@ if (logoutBtn) {
   logoutBtn.addEventListener('click', () => logout());
 }
 
-async function loadAdminData(showRefreshToast = false) {
-  if (showRefreshToast) {
+async function loadAdminData(options = {}) {
+  const { silent = true } = typeof options === 'boolean' ? { silent: !options } : options;
+  if (!silent) {
     showToast('최신 정보 불러오는 중...', TOAST_DURATION_MS);
   }
 
@@ -838,7 +939,7 @@ async function loadAdminData(showRefreshToast = false) {
       renderTips();
       renderAll();
 
-      if (showRefreshToast) {
+      if (!silent) {
         showToast(`최신 정보 반영 완료 (${doneTime})`, TOAST_DURATION_MS);
       }
       return true;
@@ -848,13 +949,17 @@ async function loadAdminData(showRefreshToast = false) {
       return false;
     } else {
       if (toast) toast.classList.add('hidden');
-      alert((res && res.message) || '관리자 데이터를 불러오지 못했습니다.');
+      if (!silent) {
+        alert((res && res.message) || '관리자 데이터를 불러오지 못했습니다.');
+      }
       return false;
     }
   } catch (err) {
     console.error(err);
     if (toast) toast.classList.add('hidden');
-    alert(err.message || '관리자 데이터를 불러오는 중 오류가 발생했습니다.');
+    if (!silent) {
+      alert(err.message || '관리자 데이터를 불러오는 중 오류가 발생했습니다.');
+    }
     return false;
   }
 }
@@ -902,17 +1007,23 @@ async function handleGoalChangeImmediate() {
 
   isSavingGoal = true;
   goalInput.disabled = true;
-  try {
-    const ok = await saveAndSyncLatest({
+
+  const ok = await runBackgroundTask({
+    pendingText: `목표 스티커(${newGoal}개) 반영 중...`,
+    doneText: `목표 스티커 ${newGoal}개 반영 완료!`,
+    failText: '목표 스티커 저장에 실패했습니다.',
+    requestPayload: {
       action: 'updateGoal',
       goalCount: newGoal
-    }, `목표 스티커 개수가 ${newGoal}개로 저장되었습니다.`);
-    if (!ok) {
-      syncGoalSelectValue(previousGoal);
+    },
+    onAfterFinally: () => {
+      isSavingGoal = false;
+      goalInput.disabled = false;
     }
-  } finally {
-    isSavingGoal = false;
-    goalInput.disabled = false;
+  });
+
+  if (!ok) {
+    syncGoalSelectValue(previousGoal);
   }
 }
 
@@ -941,10 +1052,15 @@ if (rewardsForm) {
       }
     });
 
-    await saveAndSyncLatest({
-      action: 'updateRewards',
-      rewards: updatedRewards
-    }, '보상 상품 설정이 저장되었습니다.');
+    await runBackgroundTask({
+      pendingText: '보상 상품 설정 반영 중...',
+      doneText: '보상 상품 설정 반영 완료!',
+      failText: '보상 상품 저장에 실패했습니다.',
+      requestPayload: {
+        action: 'updateRewards',
+        rewards: updatedRewards
+      }
+    });
   });
 }
 
@@ -1033,10 +1149,15 @@ if (saveTipsBtn) {
       }
     }
 
-    await saveAndSyncLatest({
-      action: 'updateStickerTips',
-      stickerTips: preparedTips
-    }, '스티커 TIP이 저장되었습니다.');
+    await runBackgroundTask({
+      pendingText: '스티커 TIP 반영 중...',
+      doneText: '스티커 TIP 반영 완료!',
+      failText: '스티커 TIP 저장에 실패했습니다.',
+      requestPayload: {
+        action: 'updateStickerTips',
+        stickerTips: preparedTips
+      }
+    });
   });
 }
 
@@ -1057,7 +1178,7 @@ function syncPendingSelectionUI(filteredStudents = getFilteredPendingStudents())
     pendingSelectedCount.textContent = `선택 ${selectedCount}명`;
   }
   if (selectAllPendingBtn) {
-    if (filteredStudents.length === 0) {
+    if (filteredStudents.length === 0 || isBulkPendingRunning) {
       selectAllPendingBtn.disabled = true;
       selectAllPendingBtn.textContent = '모두 선택';
     } else {
@@ -1069,9 +1190,11 @@ function syncPendingSelectionUI(filteredStudents = getFilteredPendingStudents())
   const hasSelection = selectedCount > 0;
   if (approveSelectedPendingBtn) {
     approveSelectedPendingBtn.classList.toggle('hidden', !hasSelection);
+    approveSelectedPendingBtn.disabled = isBulkPendingRunning;
   }
   if (rejectSelectedPendingBtn) {
     rejectSelectedPendingBtn.classList.toggle('hidden', !hasSelection);
+    rejectSelectedPendingBtn.disabled = isBulkPendingRunning;
   }
 }
 
@@ -1110,21 +1233,26 @@ if (selectAllPendingBtn) {
 
 async function processSelectedPendingDecision(decision) {
   const targets = Array.from(selectedPendingUsernames);
-  if (targets.length === 0) return;
+  if (targets.length === 0 || isBulkPendingRunning) return;
 
   const isApprove = decision === 'APPROVE';
   const actionLabel = isApprove ? '승인' : '거절';
   const confirmed = confirm(`선택한 학생 ${targets.length}명을 일괄 ${actionLabel} 처리할까요?`);
   if (!confirmed) return;
 
-  if (approveSelectedPendingBtn) approveSelectedPendingBtn.disabled = true;
-  if (rejectSelectedPendingBtn) rejectSelectedPendingBtn.disabled = true;
-  if (selectAllPendingBtn) selectAllPendingBtn.disabled = true;
+  isBulkPendingRunning = true;
+  syncPendingSelectionUI();
 
-  showLoadingScreen();
+  const taskBanner = createStatusTask(`선택한 학생 ${targets.length}명 ${actionLabel} 중...`);
+
+  let successCount = 0;
+  let stoppedWithError = false;
+
   try {
-    let successCount = 0;
-    for (const username of targets) {
+    for (let i = 0; i < targets.length; i++) {
+      const username = targets[i];
+      taskBanner.update(`선택한 학생 ${actionLabel} 중... (${i + 1}/${targets.length})`);
+
       const res = await callApi({
         action: 'setStudentApproval',
         username,
@@ -1137,12 +1265,14 @@ async function processSelectedPendingDecision(decision) {
       }
 
       if (res.status === 'unauthorized') {
+        taskBanner.fail('인증이 만료되었습니다.', TOAST_DURATION_MS);
         logout(res.message || '인증이 만료되었습니다.', { skipConfirm: true });
         return;
       }
 
       if (res.status !== 'success') {
-        alert(res.message || `${username} 계정의 ${actionLabel}에 실패했습니다.`);
+        stoppedWithError = true;
+        taskBanner.fail(res.message || `${username} ${actionLabel} 실패`, TOAST_DURATION_MS);
         break;
       }
 
@@ -1150,22 +1280,18 @@ async function processSelectedPendingDecision(decision) {
       selectedPendingUsernames.delete(username);
     }
 
-    await loadAdminData(false);
-    if (successCount > 0) {
-      showToast(
-        isApprove
-          ? `선택한 학생 ${successCount}명의 계정이 승인되었습니다.`
-          : `선택한 학생 ${successCount}명의 계정이 거절되었습니다.`,
-        TOAST_DURATION_MS
-      );
+    if (successCount > 0 || stoppedWithError) {
+      await loadAdminData({ silent: true });
+    }
+
+    if (!stoppedWithError && successCount > 0) {
+      taskBanner.complete(`선택한 학생 ${successCount}명 ${actionLabel} 완료!`, TOAST_DURATION_MS);
     }
   } catch (err) {
     console.error(err);
-    alert(err.message || `일괄 ${actionLabel} 중 오류가 발생했습니다.`);
+    taskBanner.fail((err && err.message) || `일괄 ${actionLabel} 중 오류 발생`, TOAST_DURATION_MS);
   } finally {
-    hideLoadingScreen();
-    if (approveSelectedPendingBtn) approveSelectedPendingBtn.disabled = false;
-    if (rejectSelectedPendingBtn) rejectSelectedPendingBtn.disabled = false;
+    isBulkPendingRunning = false;
     syncPendingSelectionUI();
   }
 }
@@ -1202,6 +1328,7 @@ function renderPendingList() {
 
   filtered.forEach(s => {
     const uname = String(s.username || '');
+    const displayName = String(s.name || uname);
     const isChecked = selectedPendingUsernames.has(uname);
     const row = document.createElement('div');
     row.className = `item-row${isChecked ? ' is-checked' : ''}`;
@@ -1214,17 +1341,17 @@ function renderPendingList() {
               class="pending-checkbox"
               ${isChecked ? 'checked' : ''}
               onchange="togglePendingStudentSelect('${escapeJs(uname)}', this.checked)"
-              aria-label="${escapeHtml(s.name)} 선택"
+              aria-label="${escapeHtml(displayName)} 선택"
             />
-            <span class="item-name">${escapeHtml(s.name)}</span>
+            <span class="item-name">${escapeHtml(displayName)}</span>
           </label>
           <span class="item-id">@${escapeHtml(uname)}</span>
         </div>
         <span class="item-sub">신청일: ${escapeHtml(s.createdAt)}</span>
       </div>
       <div class="action-group">
-        <button type="button" class="btn-action btn-approve" onclick="decideApproval('${escapeJs(uname)}', 'APPROVE')">승인</button>
-        <button type="button" class="btn-action btn-reject" onclick="decideApproval('${escapeJs(uname)}', 'REJECT')">거절</button>
+        <button type="button" class="btn-action btn-approve" onclick="decideApproval('${escapeJs(uname)}', 'APPROVE', '${escapeJs(displayName)}')">승인</button>
+        <button type="button" class="btn-action btn-reject" onclick="decideApproval('${escapeJs(uname)}', 'REJECT', '${escapeJs(displayName)}')">거절</button>
       </div>
     `;
     pendingList.appendChild(row);
@@ -1244,6 +1371,7 @@ function renderAll() {
       approvedList.innerHTML = '<p class="empty-msg">승인된 학생이 없습니다.</p>';
     } else {
       approvedStudents.forEach(s => {
+        const displayName = String(s.name || s.username || '');
         const achieved = Array.isArray(s.achievedRewards) ? s.achievedRewards : [];
         let rewardsHtml = '';
 
@@ -1264,7 +1392,7 @@ function renderAll() {
                 <button
                   type="button"
                   class="btn-chip-toggle ${btnClass}"
-                  onclick="toggleStudentRewardStatus('${escapeJs(s.username)}', '${escapeJs(s.name)}', ${Number(r.milestone)}, '${nextStatus}')"
+                  onclick="toggleStudentRewardStatus('${escapeJs(s.username)}', '${escapeJs(displayName)}', ${Number(r.milestone)}, '${nextStatus}')"
                 >${btnText}</button>
               </div>
             `;
@@ -1277,16 +1405,16 @@ function renderAll() {
           <div class="student-main-top">
             <div class="item-meta">
               <div class="item-title-line">
-                <span class="item-name">${escapeHtml(s.name)}</span>
+                <span class="item-name">${escapeHtml(displayName)}</span>
                 <span class="item-id">@${escapeHtml(s.username)}</span>
                 <span class="sticker-badge">${s.stickers} / ${goalCount}개</span>
               </div>
             </div>
             <div class="action-group">
-              <button type="button" class="btn-action btn-minus" onclick="changeSticker('${escapeJs(s.username)}', -2)">-2 회수</button>
-              <button type="button" class="btn-action btn-minus" onclick="changeSticker('${escapeJs(s.username)}', -1)">-1 회수</button>
-              <button type="button" class="btn-action btn-plus" onclick="changeSticker('${escapeJs(s.username)}', 1)">+1 추가</button>
-              <button type="button" class="btn-action btn-plus" onclick="changeSticker('${escapeJs(s.username)}', 2)">+2 추가</button>
+              <button type="button" class="btn-action btn-minus" onclick="changeSticker('${escapeJs(s.username)}', -2, '${escapeJs(displayName)}')">-2 회수</button>
+              <button type="button" class="btn-action btn-minus" onclick="changeSticker('${escapeJs(s.username)}', -1, '${escapeJs(displayName)}')">-1 회수</button>
+              <button type="button" class="btn-action btn-plus" onclick="changeSticker('${escapeJs(s.username)}', 1, '${escapeJs(displayName)}')">+1 추가</button>
+              <button type="button" class="btn-action btn-plus" onclick="changeSticker('${escapeJs(s.username)}', 2, '${escapeJs(displayName)}')">+2 추가</button>
             </div>
           </div>
           <div class="rewards-status-box">
@@ -1313,61 +1441,96 @@ function renderDangerStudentList() {
   }
 
   combined.forEach(s => {
+    const displayName = String(s.name || s.username || '');
     const row = document.createElement('div');
     row.className = 'item-row danger-row';
     row.innerHTML = `
       <div class="item-meta">
         <div class="item-title-line">
-          <span class="item-name">${escapeHtml(s.name)}</span>
+          <span class="item-name">${escapeHtml(displayName)}</span>
           <span class="item-id">@${escapeHtml(s.username)}</span>
           <span class="sticker-badge">스티커 ${Number(s.stickers) || 0}개</span>
         </div>
       </div>
       <div class="action-group">
-        <button type="button" class="btn-danger-item" onclick="removeStudent('${escapeJs(s.username)}', '${escapeJs(s.name)}')">학생 삭제</button>
+        <button type="button" class="btn-danger-item" onclick="removeStudent('${escapeJs(s.username)}', '${escapeJs(displayName)}')">학생 삭제</button>
       </div>
     `;
     dangerStudentList.appendChild(row);
   });
 }
 
-window.decideApproval = async function(username, decision) {
-  await saveAndSyncLatest({
-    action: 'setStudentApproval',
-    username,
-    decision
-  }, decision === 'APPROVE' ? '학생 계정이 승인되었습니다.' : '학생 계정이 거절되었습니다.');
+window.decideApproval = async function(username, decision, studentName = '') {
+  const labelName = studentName || `@${username}`;
+  const isApprove = decision === 'APPROVE';
+  await runBackgroundTask({
+    pendingText: `${labelName} ${isApprove ? '승인 중...' : '거절 중...'}`,
+    doneText: `${labelName} ${isApprove ? '승인 완료!' : '거절 완료!'}`,
+    failText: `${labelName} 처리에 실패했습니다.`,
+    requestPayload: {
+      action: 'setStudentApproval',
+      username,
+      decision
+    },
+    onSuccess: () => {
+      selectedPendingUsernames.delete(String(username));
+    }
+  });
 };
 
-window.changeSticker = async function(username, delta) {
+window.changeSticker = async function(username, delta, studentName = '') {
+  const labelName = studentName || `@${username}`;
   const defaultReason = delta < 0 ? '스티커 회수' : '칭찬 스티커 지급';
   const reason = (globalReason && globalReason.value.trim()) || defaultReason;
-  await saveAndSyncLatest({
-    action: 'updateSticker',
-    username,
-    delta,
-    reason
-  }, '스티커 변경사항이 반영되었습니다.');
+  const deltaLabel = delta > 0 ? `+${delta}` : `${delta}`;
+
+  await runBackgroundTask({
+    pendingText: `${labelName} 스티커(${deltaLabel}) 반영 중...`,
+    doneText: `${labelName} 스티커(${deltaLabel}) 반영 완료!`,
+    failText: `${labelName} 스티커 변경에 실패했습니다.`,
+    requestPayload: {
+      action: 'updateSticker',
+      username,
+      delta,
+      reason
+    }
+  });
 };
 
 window.toggleStudentRewardStatus = async function(username, name, milestone, targetStatus) {
-  const actionLabel = targetStatus === 'USED' ? '사용 처리' : '미사용 상태로 변경';
-  if (!confirm(`'${name}' 학생의 ${milestone}개 상품을 ${actionLabel}할까요?`)) return;
+  const labelName = name || `@${username}`;
+  const actionLabel = targetStatus === 'USED' ? '사용 처리' : '미사용 변경';
+  if (!confirm(`'${labelName}' 학생의 ${milestone}개 상품을 ${actionLabel}할까요?`)) return;
 
-  await saveAndSyncLatest({
-    action: 'adminSetRewardStatus',
-    username,
-    milestone,
-    rewardStatus: targetStatus
-  }, '상품 상태가 변경되었습니다.');
+  await runBackgroundTask({
+    pendingText: `${labelName} ${milestone}개 상품 ${actionLabel} 중...`,
+    doneText: `${labelName} ${milestone}개 상품 ${actionLabel} 완료!`,
+    failText: '상품 상태 변경에 실패했습니다.',
+    requestPayload: {
+      action: 'adminSetRewardStatus',
+      username,
+      milestone,
+      rewardStatus: targetStatus
+    }
+  });
 };
 
 window.removeStudent = async function(username, name) {
-  if (!confirm(`'${name}'(@${username}) 학생과 보유한 스티커·상품 내역을 완전히 삭제할까요?`)) return;
-  await saveAndSyncLatest({
-    action: 'deleteStudent',
-    username
-  }, '학생 데이터가 삭제되었습니다.');
+  const labelName = name || `@${username}`;
+  if (!confirm(`'${labelName}'(@${username}) 학생과 보유한 스티커·상품 내역을 완전히 삭제할까요?`)) return;
+
+  await runBackgroundTask({
+    pendingText: `${labelName} 삭제 중...`,
+    doneText: `${labelName} 삭제 완료!`,
+    failText: `${labelName} 삭제에 실패했습니다.`,
+    requestPayload: {
+      action: 'deleteStudent',
+      username
+    },
+    onSuccess: () => {
+      selectedPendingUsernames.delete(String(username));
+    }
+  });
 };
 
 if (deleteAllStudentsBtn) {
@@ -1383,9 +1546,17 @@ if (deleteAllStudentsBtn) {
     const secondConfirm = confirm('이 작업은 되돌릴 수 없습니다. 전체 삭제를 진행합니다.');
     if (!secondConfirm) return;
 
-    await saveAndSyncLatest({
-      action: 'deleteAllStudents'
-    }, '모든 학생 및 상품이 삭제되었습니다.');
+    await runBackgroundTask({
+      pendingText: `전체 학생(${totalCount}명) 삭제 중...`,
+      doneText: '전체 학생 및 상품 삭제 완료!',
+      failText: '전체 학생 삭제에 실패했습니다.',
+      requestPayload: {
+        action: 'deleteAllStudents'
+      },
+      onSuccess: () => {
+        selectedPendingUsernames.clear();
+      }
+    });
   });
 }
 
