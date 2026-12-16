@@ -22,6 +22,32 @@
   margin: 0;
   padding: 0;
   -webkit-tap-highlight-color: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pink-main) #FFF0F5;
+}
+
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #FFF0F5;
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--pink-main) 0%, var(--pink-deep) 100%);
+  border-radius: 999px;
+  border: 2px solid #FFF0F5;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--pink-deep);
+}
+
+*::-webkit-scrollbar-corner {
+  background: #FFF0F5;
 }
 
 html, body {
@@ -37,7 +63,7 @@ html, body {
   overflow-x: clip;
 }
 
-h1, h2, h3, .menu-label, .menu-num, .loading-text, .mini-ribbon, .summary-val, button, .ribbon-badge, .count-pill, .milestone-label, .category-step, .status-toast-title {
+h1, h2, h3, .menu-label, .menu-num, .loading-text, .mini-ribbon, .summary-val, button, .ribbon-badge, .count-pill, .milestone-label, .category-step, .status-toast-title, .delta-wheel-val, .pending-entry-label, .pending-entry-count {
   font-family: 'Jua', sans-serif;
 }
 
@@ -191,7 +217,8 @@ input:focus, select:focus {
 .status-toast-title {
   font-size: 0.96rem;
   color: var(--outline-brown);
-  line-height: 1.25;
+  line-height: 1.32;
+  white-space: pre-line;
   flex: 1;
   min-width: 0;
 }
@@ -368,7 +395,7 @@ input:focus, select:focus {
   gap: 12px;
 }
 
-/* 로딩 화면 (살짝 핑크 배경 + 동그라미 GIF + loading. / loading.. / loading… 반복) */
+/* 로딩 화면 */
 .loading-overlay {
   position: fixed;
   inset: 0;
@@ -587,7 +614,7 @@ input:focus, select:focus {
   animation: refreshSpin 0.75s linear infinite;
 }
 
-/* 메인 컨테이너 (모바일 세로 기본 - 헤더와 틈 없이 밀착) */
+/* 메인 컨테이너 */
 .admin-container {
   max-width: var(--max-desktop-w);
   margin: 0 auto;
@@ -620,7 +647,6 @@ input:focus, select:focus {
   flex-shrink: 0;
 }
 
-/* '마지막 업데이트:' 고정 + 시간 부분만 범위 초과 시 마퀴 */
 .last-updated-fixed-wrap {
   display: inline-flex;
   align-items: center;
@@ -872,7 +898,7 @@ input:focus, select:focus {
   color: var(--danger-text);
 }
 
-/* 카테고리 상세 화면: 뒤로가기 + 항목 + 제목까지 상단 고정, 아래 내용만 드래그 스크롤 */
+/* 카테고리 상세 화면 */
 .category-detail-wrapper {
   display: flex;
   flex-direction: column;
@@ -997,12 +1023,7 @@ input:focus, select:focus {
   flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: none;
   padding: 2px 0;
-}
-
-.quick-switch-pills::-webkit-scrollbar {
-  display: none;
 }
 
 .quick-pill {
@@ -1115,6 +1136,55 @@ input:focus, select:focus {
   flex-wrap: wrap;
 }
 
+/* 계정 승인 대기 터치 진입 카드 */
+.pending-entry-card {
+  width: 100%;
+  background: linear-gradient(135deg, var(--pink-bg) 0%, var(--pink-light) 100%);
+  border: 2.5px solid var(--outline-brown);
+  border-radius: 18px;
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  text-align: left;
+  box-shadow: 0 4px 0 var(--pink-main);
+}
+
+.pending-entry-card:not(:disabled):hover {
+  background: linear-gradient(135deg, var(--pink-light) 0%, var(--pink-soft) 100%);
+}
+
+.pending-entry-label {
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+
+.pending-entry-count {
+  font-size: 1.65rem;
+  color: var(--outline-brown);
+  line-height: 1.15;
+}
+
+.pending-entry-sub {
+  font-size: 0.82rem;
+  color: var(--outline-brown);
+  font-weight: 700;
+}
+
+.pending-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.pending-detail-header h3 {
+  margin-bottom: 0;
+}
+
 .card-top-bar {
   display: flex;
   justify-content: space-between;
@@ -1224,9 +1294,64 @@ input:focus, select:focus {
   margin-bottom: 12px;
 }
 
-.pending-search-box input {
+.pending-search-box input,
+.student-search-box input {
   padding: 9px 12px;
   font-size: 0.92rem;
+}
+
+.student-search-box {
+  margin-top: 6px;
+}
+
+.batch-sticker-trigger-wrap {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.batch-sticker-toggle-btn.is-active {
+  background: var(--pink-main);
+}
+
+.batch-sticker-panel {
+  background: linear-gradient(135deg, var(--pink-bg) 0%, #FFF0F5 100%);
+  border: 2.5px solid var(--outline-brown);
+  border-radius: 18px;
+  padding: 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 4px 0 var(--pink-main);
+}
+
+.batch-panel-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.batch-panel-title {
+  font-family: 'Jua', sans-serif;
+  font-size: 1.05rem;
+  color: var(--outline-brown);
+  display: block;
+}
+
+.batch-panel-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.batch-select-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .pending-select-actions {
@@ -1270,24 +1395,12 @@ input:focus, select:focus {
   flex-shrink: 0;
 }
 
-/* 학생 관련 */
+/* 승인된 학생 목록 & 스티커 변경 패널 */
 .student-toolbar {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 4px;
   margin-bottom: 12px;
-}
-
-.reason-inline-box {
-  width: 100%;
-}
-
-.reason-inline-box label {
-  display: block;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--outline-brown);
-  margin-bottom: 5px;
 }
 
 .card-list {
@@ -1312,7 +1425,333 @@ input:focus, select:focus {
 }
 
 .student-manage-row {
+  gap: 10px;
+}
+
+.student-main-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.student-name-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.student-controls-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.btn-sticker-change,
+.btn-reward-toggle {
+  background: var(--pink-light);
+  color: var(--outline-brown);
+  border: 2px solid var(--outline-brown);
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 0.9rem;
+  box-shadow: 0 2px 0 var(--outline-brown);
+}
+
+.btn-reward-toggle {
+  background: var(--white);
+}
+
+.btn-sticker-change.is-open,
+.btn-reward-toggle.is-open {
+  background: var(--pink-main);
+}
+
+.btn-history-clock {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ribbon-blue-soft);
+  color: var(--outline-brown);
+  border: 2px solid var(--outline-brown);
+  border-radius: 12px;
+  box-shadow: 0 2px 0 var(--outline-brown);
+}
+
+.sticker-adjust-drawer {
+  background: var(--white);
+  border: 2px solid var(--outline-brown);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 3px 0 var(--pink-light);
+}
+
+.sticker-drawer-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.sticker-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sticker-field-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--outline-brown);
+}
+
+.sticker-field-group select {
+  padding: 9px 12px;
+  font-size: 0.9rem;
+}
+
+.delta-wheel-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--pink-bg);
+  border: 2px solid var(--outline-brown);
+  border-radius: 14px;
+  padding: 6px 8px;
+  user-select: none;
+}
+
+.delta-wheel-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 2px solid var(--outline-brown);
+  background: var(--white);
+  color: var(--outline-brown);
+  font-size: 1.15rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 0 var(--outline-brown);
+}
+
+.delta-wheel-center {
+  flex: 1;
+  text-align: center;
+  cursor: ns-resize;
+  padding: 2px 4px;
+}
+
+.delta-wheel-val {
+  display: block;
+  font-size: 1.25rem;
+  line-height: 1.15;
+}
+
+.delta-wheel-val.is-plus {
+  color: #1565C0;
+}
+
+.delta-wheel-val.is-minus {
+  color: #C62828;
+}
+
+.delta-wheel-hint {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.sticker-drawer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 팝업 모달 (아래->위 등장 / 위->아래 퇴장) */
+@keyframes modalBackdropFadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes modalBackdropFadeOut {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes modalCardSlideUpIn {
+  0% {
+    opacity: 0;
+    transform: translateY(48px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modalCardSlideDownOut {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(48px) scale(0.97);
+  }
+}
+
+.history-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 220;
+  background: rgba(92, 58, 33, 0.42);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: modalBackdropFadeIn 0.24s ease forwards;
+}
+
+.history-modal-backdrop.is-closing {
+  animation: modalBackdropFadeOut 0.24s ease forwards;
+  pointer-events: none;
+}
+
+.history-modal-card {
+  width: 100%;
+  max-width: 480px;
+  max-height: 82dvh;
+  background: var(--white);
+  border: 3px solid var(--outline-brown);
+  border-radius: 24px;
+  box-shadow: 0 7px 0 var(--pink-main), 0 14px 28px rgba(92, 58, 33, 0.2);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: modalCardSlideUpIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.history-modal-backdrop.is-closing .history-modal-card {
+  animation: modalCardSlideDownOut 0.24s cubic-bezier(0.32, 0, 0.67, 0) forwards;
+}
+
+.history-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 12px;
+  padding: 16px 18px 14px;
+  background: linear-gradient(135deg, var(--pink-bg) 0%, var(--pink-light) 100%);
+  border-bottom: 2px solid var(--outline-brown);
+}
+
+.history-modal-header h3 {
+  font-size: 1.2rem;
+  color: var(--outline-brown);
+  margin-top: 2px;
+  margin-bottom: 2px;
+}
+
+.history-modal-sub {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.history-modal-close {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Jua', sans-serif;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.history-modal-body {
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-log-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--pink-bg);
+  border: 1.5px solid var(--pink-main);
+  font-size: 0.84rem;
+}
+
+.history-log-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.history-delta-tag {
+  font-family: 'Jua', sans-serif;
+  font-size: 0.92rem;
+  padding: 2px 8px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.history-delta-tag.is-plus {
+  background: var(--ribbon-blue-soft);
+  color: #1565C0;
+}
+
+.history-delta-tag.is-minus {
+  background: #FFE0E0;
+  color: #8C2323;
+}
+
+.history-reason-text {
+  color: var(--outline-brown);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-time-text {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .item-meta {
@@ -1344,45 +1783,38 @@ input:focus, select:focus {
   color: var(--text-muted);
 }
 
-.sticker-badge {
+.sticker-badge,
+.owned-reward-badge {
   background: var(--white);
   border: 1.5px solid var(--outline-brown);
   border-radius: 999px;
   padding: 2px 10px;
   font-family: 'Jua', sans-serif;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 
-/* 학생 보유 상품 칩 & 사용/미사용 토글 */
-.rewards-status-box {
-  background: var(--white);
-  border: 1.5px dashed var(--pink-deep);
-  border-radius: 12px;
-  padding: 10px 12px;
-}
-
-.rewards-status-title {
-  font-size: 0.8rem;
-  font-weight: 700;
+.owned-reward-badge {
+  background: var(--ribbon-blue-soft);
   color: var(--outline-brown);
-  margin-bottom: 8px;
 }
 
-.reward-chips-wrap {
+/* 팝업 내부 학생 상품 카드 & 사용/미사용 토글 */
+.modal-reward-list {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 8px;
 }
 
 .reward-chip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 12px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
   border: 1.5px solid var(--outline-brown);
-  font-size: 0.82rem;
-  background: var(--pink-light);
+  font-size: 0.85rem;
+  background: var(--pink-bg);
   color: var(--outline-brown);
 }
 
@@ -1392,6 +1824,14 @@ input:focus, select:focus {
   border-color: #B8A498;
 }
 
+.reward-chip-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 .reward-chip-label {
   font-weight: 700;
 }
@@ -1399,10 +1839,12 @@ input:focus, select:focus {
 .btn-chip-toggle {
   border: 1.5px solid var(--outline-brown);
   border-radius: 8px;
-  padding: 3px 8px;
-  font-size: 0.76rem;
+  padding: 5px 10px;
+  font-size: 0.78rem;
   font-family: 'Jua', sans-serif;
   box-shadow: 0 2px 0 var(--outline-brown);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .btn-chip-toggle:not(:disabled):hover {
@@ -1455,21 +1897,9 @@ input:focus, select:focus {
   color: var(--outline-brown);
 }
 
-.btn-reject, .btn-minus {
+.btn-reject {
   background: #FFE0E0;
   color: #8C2323;
-}
-
-.btn-plus {
-  background: var(--ribbon-blue);
-  color: var(--outline-brown);
-}
-
-.btn-del {
-  background: var(--white);
-  color: var(--text-muted);
-  border-color: #B8A498;
-  font-size: 0.85rem;
 }
 
 /* Danger Zone */
@@ -1573,7 +2003,7 @@ input:focus, select:focus {
   padding: 11px 20px;
   border-radius: 999px;
   font-size: 0.88rem;
-  z-index: 200;
+  z-index: 240;
   max-width: 92vw;
   white-space: nowrap;
   overflow: hidden;
@@ -1708,14 +2138,9 @@ input:focus, select:focus {
     justify-content: space-between;
   }
 
-  .student-toolbar {
-    flex-direction: row;
-    align-items: flex-end;
-    justify-content: space-between;
-  }
-
-  .reason-inline-box {
-    max-width: 320px;
+  .sticker-drawer-grid {
+    grid-template-columns: minmax(180px, 1fr) minmax(170px, 190px);
+    align-items: end;
   }
 }
 
@@ -1754,7 +2179,7 @@ input:focus, select:focus {
 
   .grid-16-9-students {
     display: grid;
-    grid-template-columns: minmax(340px, 4.5fr) minmax(560px, 7.5fr);
+    grid-template-columns: minmax(270px, 3.8fr) minmax(580px, 8.2fr);
     gap: 18px;
     align-items: start;
   }
