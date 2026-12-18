@@ -10,7 +10,9 @@ const HEADER_FADE_SCROLL_THRESHOLD = 24;
 const MIN_STICKER_DELTA = -10;
 const MAX_STICKER_DELTA = 10;
 const DEFAULT_REASON_FALLBACK = ['발표 참여', '과제 제출', '도움 주기', '수업 태도 미흡'];
+const CUSTOM_REASON_OPTION = '기타';
 const IDLE_SCREENSAVER_MS = 60 * 1000; // 1분 무동작 화면 보호기
+const SCREENSAVER_FADE_MS = 60 * 1000; // 1분 스르륵 전환
 
 let adminPassword = '';
 let sessionExpiresAt = 0;
@@ -44,6 +46,7 @@ let isClosingRewardModal = false;
 let rewardModalCloseTimer = null;
 const stickerDraftByStudent = new Map();
 const localHistoryByStudent = new Map();
+const serverHistoryByStudent = new Map();
 
 // 로그아웃 확인 팝업 상태
 let isLogoutModalOpen = false;
@@ -55,13 +58,14 @@ let pendingLogoutMessage = '';
 let isDangerPasswordModalOpen = false;
 let isClosingDangerPasswordModal = false;
 let dangerPasswordModalCloseTimer = null;
-let pendingDangerAction = null; // { type: 'single' | 'all', username?: string, name?: string }
+let pendingDangerAction = null;
 
 // 학생 스티커 일괄 수정 상태
 let isBatchStickerOpen = false;
 let isBatchStickerRunning = false;
 let selectedBatchUsernames = new Set();
 let batchReason = '';
+let batchCustomReason = '';
 let batchDelta = 1;
 
 const LOADING_GIFS = [
@@ -77,6 +81,7 @@ let loadingDotsTimer = null;
 let loadingHideTimer = null;
 let loginDotsTimer = null;
 let isHandlingPopState = false;
+let suppressDepthAnimOnce = false;
 let scrollFadeRafId = null;
 
 const loginSection = document.getElementById('loginSection');
@@ -124,7 +129,9 @@ const tipsCount = document.getElementById('tipsCount');
 const saveTipsBtn = document.getElementById('saveTipsBtn');
 const addTipForm = document.getElementById('addTipForm');
 const newTipText = document.getElementById('newTipText');
+const newTipMinusBtn = document.getElementById('newTipMinusBtn');
 const newTipDelta = document.getElementById('newTipDelta');
+const newTipPlusBtn = document.getElementById('newTipPlusBtn');
 const tipsList = document.getElementById('tipsList');
 
 const pendingEntryCardBtn = document.getElementById('pendingEntryCardBtn');
@@ -144,13 +151,12 @@ const toggleBatchStickerBtn = document.getElementById('toggleBatchStickerBtn');
 const batchStickerPanel = document.getElementById('batchStickerPanel');
 const batchSelectedSummary = document.getElementById('batchSelectedSummary');
 const batchSelectAllBtn = document.getElementById('batchSelectAllBtn');
-const batchClearSelectBtn = document.getElementById('batchClearSelectBtn');
 const batchReasonSelect = document.getElementById('batchReasonSelect');
+const batchCustomReasonInput = document.getElementById('batchCustomReasonInput');
 const batchDeltaWheelBox = document.getElementById('batchDeltaWheelBox');
 const batchDeltaMinusBtn = document.getElementById('batchDeltaMinusBtn');
-const batchDeltaPlusBtn = document.getElementById('batchDeltaPlusBtn');
 const batchDeltaValueText = document.getElementById('batchDeltaValueText');
-const cancelBatchStickerBtn = document.getElementById('cancelBatchStickerBtn');
+const batchDeltaPlusBtn = document.getElementById('batchDeltaPlusBtn');
 const applyBatchStickerBtn = document.getElementById('applyBatchStickerBtn');
 
 const dangerStudentList = document.getElementById('dangerStudentList');
@@ -192,13 +198,57 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-/* 1분 무동작 화면 보호기 제어 */
+/* 공용 마퀴 효과 갱신 */
+function setMarqueeText(wrapEl, textVal) {
+  if (!wrapEl) return;
+  const mainSpan = wrapEl.querySelector('.ui-marquee-text:not(.ui-marquee-clone)');
+  const cloneSpan = wrapEl.querySelector('.ui-marquee-clone');
+  const safeText = String(textVal ?? '');
+  if (mainSpan) mainSpan.textContent = safeText;
+  if (cloneSpan) cloneSpan.textContent = safeText;
+  requestAnimationFrame(() => updateSingleMarquee(wrapEl));
+}
+
+function updateSingleMarquee(wrapEl) {
+  if (!wrapEl) return;
+  const track = wrapEl.querySelector('.ui-marquee-track');
+  const mainSpan = wrapEl.querySelector('.ui-marquee-text:not(.ui-marquee-clone)');
+  if (!track || !mainSpan) return;
+
+  wrapEl.classList.remove('is-marquee');
+  track.style.removeProperty('--marquee-distance');
+  track.style.removeProperty('--marquee-duration');
+
+  if (wrapEl.offsetParent === null) return;
+
+  const viewportWidth = wrapEl.clientWidth;
+  const textWidth = mainSpan.scrollWidth;
+
+  if (viewportWidth > 0 && textWidth > viewportWidth + 2) {
+    const gapPx = 24;
+    const distance = textWidth + gapPx;
+    const durationSec = Math.max(4.5, Math.min(18, distance / 42));
+    track.style.setProperty('--marquee-distance', `${distance}px`);
+    track.style.setProperty('--marquee-duration', `${durationSec.toFixed(2)}s`);
+    wrapEl.classList.add('is-marquee');
+  }
+}
+
+function updateAllUiMarquees() {
+  document.querySelectorAll('.ui-marquee-wrap').forEach((wrapEl) => {
+    updateSingleMarquee(wrapEl);
+  });
+  updateMarqueeOverflow();
+}
+
+/* 1분 무동작 화면 보호기 제어 (1분 스르륵 전환) */
 function showScreensaver() {
   if (!adminPassword || !dashboardSection || dashboardSection.classList.contains('hidden')) return;
   if (isScreensaverActive || !screensaverOverlay) return;
   clearTimeout(screensaverHideTimer);
   screensaverHideTimer = null;
   isScreensaverActive = true;
+  screensaverOverlay.style.transition = `opacity ${SCREENSAVER_FADE_MS}ms ease, background-color ${SCREENSAVER_FADE_MS}ms ease`;
   screensaverOverlay.classList.remove('hidden');
   void screensaverOverlay.offsetWidth;
   screensaverOverlay.classList.add('is-visible');
@@ -214,6 +264,7 @@ function hideScreensaver(immediate = false) {
 
   if (!isScreensaverActive && screensaverOverlay.classList.contains('hidden')) return;
   isScreensaverActive = false;
+  screensaverOverlay.style.transition = 'opacity 0.6s ease, background-color 0.6s ease';
   screensaverOverlay.classList.remove('is-visible');
 
   if (immediate) {
@@ -226,7 +277,7 @@ function hideScreensaver(immediate = false) {
       screensaverOverlay.classList.add('hidden');
     }
     screensaverHideTimer = null;
-  }, 1400);
+  }, 600);
 }
 
 function scheduleIdleScreensaver() {
@@ -260,11 +311,13 @@ function pushModalHistoryState(modalName) {
 function syncModalHistoryBack(modalName) {
   if (isHandlingPopState) return;
   if (window.history.state && window.history.state.adminModal === modalName) {
+    suppressDepthAnimOnce = true;
     isHandlingPopState = true;
     window.history.back();
     setTimeout(() => {
       isHandlingPopState = false;
-    }, 0);
+      suppressDepthAnimOnce = false;
+    }, 80);
   }
 }
 
@@ -311,6 +364,7 @@ function openLogoutModal(msg = '') {
   logoutModalBackdrop.classList.remove('hidden', 'is-closing');
   void logoutModalBackdrop.offsetWidth;
   pushModalHistoryState('logout');
+  requestAnimationFrame(updateAllUiMarquees);
 }
 
 function closeLogoutModal(immediate = false, syncHistory = true) {
@@ -322,7 +376,7 @@ function closeLogoutModal(immediate = false, syncHistory = true) {
   clearTimeout(logoutModalCloseTimer);
   logoutModalCloseTimer = null;
 
-  if (immediate || logoutModalBackdrop.classList.contains('hidden')) {
+  if (immediate) {
     isLogoutModalOpen = false;
     isClosingLogoutModal = false;
     logoutModalBackdrop.classList.remove('is-closing');
@@ -331,19 +385,17 @@ function closeLogoutModal(immediate = false, syncHistory = true) {
     return;
   }
 
-  if (isClosingLogoutModal) return;
+  if (!isLogoutModalOpen || isClosingLogoutModal) return;
   isClosingLogoutModal = true;
-  isLogoutModalOpen = false;
   logoutModalBackdrop.classList.add('is-closing');
-
   logoutModalCloseTimer = setTimeout(() => {
+    isLogoutModalOpen = false;
     isClosingLogoutModal = false;
-    logoutModalBackdrop.classList.add('hidden');
     logoutModalBackdrop.classList.remove('is-closing');
+    logoutModalBackdrop.classList.add('hidden');
     logoutModalCloseTimer = null;
+    if (syncHistory) syncModalHistoryBack('logout');
   }, 240);
-
-  if (syncHistory) syncModalHistoryBack('logout');
 }
 
 if (closeLogoutModalBtn) {
@@ -379,7 +431,7 @@ function openDangerPasswordModal(actionSpec) {
 
   if (actionSpec && actionSpec.type === 'all') {
     if (dangerPasswordModalSubtitle) {
-      dangerPasswordModalSubtitle.textContent = `전체 학생(${actionSpec.totalCount}명) 일괄 삭제 · 관리자 비밀번호 재확인`;
+      setMarqueeText(dangerPasswordModalSubtitle, `전체 학생(${actionSpec.totalCount}명) 일괄 삭제 · 관리자 비밀번호 재확인`);
     }
     if (dangerPasswordPromptText) {
       dangerPasswordPromptText.textContent = `모든 학생(${actionSpec.totalCount}명)과 보유 스티커·상품·기록이 삭제됩니다. 관리자 비밀번호를 한 번 더 입력하세요.`;
@@ -387,7 +439,7 @@ function openDangerPasswordModal(actionSpec) {
   } else if (actionSpec) {
     const labelName = actionSpec.name || `@${actionSpec.username}`;
     if (dangerPasswordModalSubtitle) {
-      dangerPasswordModalSubtitle.textContent = `${labelName}(@${actionSpec.username}) 완전 삭제 · 관리자 비밀번호 재확인`;
+      setMarqueeText(dangerPasswordModalSubtitle, `${labelName}(@${actionSpec.username}) 완전 삭제 · 관리자 비밀번호 재확인`);
     }
     if (dangerPasswordPromptText) {
       dangerPasswordPromptText.textContent = `'${labelName}' 학생과 보유 스티커·상품 내역을 완전히 삭제하려면 관리자 비밀번호를 한 번 더 입력하세요.`;
@@ -401,6 +453,7 @@ function openDangerPasswordModal(actionSpec) {
   dangerPasswordModalBackdrop.classList.remove('hidden', 'is-closing');
   void dangerPasswordModalBackdrop.offsetWidth;
   pushModalHistoryState('danger-password');
+  requestAnimationFrame(updateAllUiMarquees);
 
   setTimeout(() => {
     if (dangerConfirmPasswordInput) dangerConfirmPasswordInput.focus();
@@ -417,7 +470,7 @@ function closeDangerPasswordModal(immediate = false, syncHistory = true) {
   clearTimeout(dangerPasswordModalCloseTimer);
   dangerPasswordModalCloseTimer = null;
 
-  if (immediate || dangerPasswordModalBackdrop.classList.contains('hidden')) {
+  if (immediate) {
     isDangerPasswordModalOpen = false;
     isClosingDangerPasswordModal = false;
     pendingDangerAction = null;
@@ -428,21 +481,19 @@ function closeDangerPasswordModal(immediate = false, syncHistory = true) {
     return;
   }
 
-  if (isClosingDangerPasswordModal) return;
+  if (!isDangerPasswordModalOpen || isClosingDangerPasswordModal) return;
   isClosingDangerPasswordModal = true;
-  isDangerPasswordModalOpen = false;
   dangerPasswordModalBackdrop.classList.add('is-closing');
-
   dangerPasswordModalCloseTimer = setTimeout(() => {
+    isDangerPasswordModalOpen = false;
     isClosingDangerPasswordModal = false;
     pendingDangerAction = null;
     if (dangerConfirmPasswordInput) dangerConfirmPasswordInput.value = '';
-    dangerPasswordModalBackdrop.classList.add('hidden');
     dangerPasswordModalBackdrop.classList.remove('is-closing');
+    dangerPasswordModalBackdrop.classList.add('hidden');
     dangerPasswordModalCloseTimer = null;
+    if (syncHistory) syncModalHistoryBack('danger-password');
   }, 240);
-
-  if (syncHistory) syncModalHistoryBack('danger-password');
 }
 
 if (closeDangerPasswordModalBtn) {
@@ -481,11 +532,13 @@ if (dangerPasswordForm) {
     const actionToRun = pendingDangerAction;
     closeDangerPasswordModal(true, false);
     if (window.history.state && window.history.state.adminModal === 'danger-password') {
+      suppressDepthAnimOnce = true;
       isHandlingPopState = true;
       window.history.back();
       setTimeout(() => {
         isHandlingPopState = false;
-      }, 0);
+        suppressDepthAnimOnce = false;
+      }, 80);
     }
 
     if (!actionToRun) return;
@@ -504,6 +557,8 @@ if (dangerPasswordForm) {
         onSuccess: () => {
           selectedPendingUsernames.delete(String(username));
           selectedBatchUsernames.delete(String(username));
+          serverHistoryByStudent.delete(String(username));
+          localHistoryByStudent.delete(String(username));
           if (openStickerDrawerUsername === String(username)) openStickerDrawerUsername = null;
           if (rewardModalUsername === String(username)) closeRewardModal(true, false);
           if (historyModalUsername === String(username)) closeHistoryModal(true, false);
@@ -521,6 +576,8 @@ if (dangerPasswordForm) {
         onSuccess: () => {
           selectedPendingUsernames.clear();
           selectedBatchUsernames.clear();
+          serverHistoryByStudent.clear();
+          localHistoryByStudent.clear();
           openStickerDrawerUsername = null;
           closeRewardModal(true, false);
           closeHistoryModal(true, false);
@@ -553,12 +610,14 @@ function stepNonZeroDelta(currentVal, stepDirection) {
 
 function getReasonOptions() {
   const fromTips = stickerTips
+    .filter(t => !t.isDeleted)
     .map(t => String(t.text || '').trim())
     .filter(Boolean);
-  if (fromTips.length > 0) {
-    return Array.from(new Set(fromTips));
+  const base = fromTips.length > 0 ? Array.from(new Set(fromTips)) : DEFAULT_REASON_FALLBACK.slice();
+  if (!base.includes(CUSTOM_REASON_OPTION)) {
+    base.push(CUSTOM_REASON_OPTION);
   }
-  return DEFAULT_REASON_FALLBACK;
+  return base;
 }
 
 function getOwnedRewardCount(studentObj) {
@@ -573,6 +632,7 @@ function getStickerDraft(username) {
   if (!stickerDraftByStudent.has(key)) {
     stickerDraftByStudent.set(key, {
       reason: defaultReason,
+      customReason: '',
       delta: 1
     });
   }
@@ -580,26 +640,173 @@ function getStickerDraft(username) {
   if (!reasons.includes(draft.reason)) {
     draft.reason = defaultReason;
   }
+  if (typeof draft.customReason !== 'string') {
+    draft.customReason = '';
+  }
   draft.delta = normalizeNonZeroDelta(draft.delta, 1);
   return draft;
 }
 
+/* DB 히스토리 데이터 정규화 및 수집 */
+function extractRawArrayFromCandidates(candidates) {
+  if (!Array.isArray(candidates)) return [];
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    if (Array.isArray(c) && c.length > 0) return c;
+  }
+  for (let i = 0; i < candidates.length; i++) {
+    if (Array.isArray(candidates[i])) return candidates[i];
+  }
+  return [];
+}
+
+function normalizeHistoryEntry(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawDelta = Number(
+    raw.delta ?? raw.change ?? raw.stickerDelta ?? raw.stickerChange ?? raw.amount ?? raw.count ?? 0
+  );
+  const rText = String(
+    raw.reason ?? raw.memo ?? raw.note ?? raw.tip ?? raw.description ?? raw.title ?? raw.content ?? '사유 없음'
+  ).trim() || '사유 없음';
+  const tText = String(
+    raw.time ?? raw.timestamp ?? raw.createdAt ?? raw.date ?? raw.updatedAt ?? raw.regDate ?? ''
+  ).trim();
+  const delta = Number.isFinite(rawDelta) ? Math.trunc(rawDelta) : 0;
+  return { delta, reason: rText, time: tText };
+}
+
+function hydrateHistoriesFromApiResponse(res, studentLists) {
+  serverHistoryByStudent.clear();
+  if (!res || typeof res !== 'object') return;
+
+  if (Array.isArray(res.logs)) {
+    res.logs.forEach(item => {
+      if (!item || typeof item !== 'object') return;
+      const uname = String(item.username ?? item.userId ?? item.id ?? '').trim().toLowerCase();
+      if (!uname) return;
+      const entry = normalizeHistoryEntry(item);
+      if (entry) {
+        const existing = serverHistoryByStudent.get(uname) || [];
+        existing.push(entry);
+        serverHistoryByStudent.set(uname, existing);
+      }
+    });
+  }
+
+  const mapSources = [
+    res.histories,
+    res.stickerHistories,
+    res.stickerLogs,
+    res.historyByStudent,
+    res.stickerHistoryByStudent,
+    res.logsByStudent,
+    res.studentHistories
+  ];
+
+  mapSources.forEach(src => {
+    if (!src) return;
+    if (Array.isArray(src)) {
+      src.forEach(item => {
+        if (!item || typeof item !== 'object') return;
+        const uname = String(item.username ?? item.userId ?? item.id ?? '').trim().toLowerCase();
+        if (!uname) return;
+        const list = extractRawArrayFromCandidates([
+          item.history,
+          item.stickerHistory,
+          item.stickerLogs,
+          item.logs,
+          item.entries,
+          item.records,
+          item.items
+        ]);
+        const existing = serverHistoryByStudent.get(uname) || [];
+        if (list.length > 0) {
+          serverHistoryByStudent.set(uname, [...existing, ...list.map(normalizeHistoryEntry).filter(Boolean)]);
+        } else {
+          const single = normalizeHistoryEntry(item);
+          if (single && (single.delta !== 0 || single.time || single.reason !== '사유 없음')) {
+            serverHistoryByStudent.set(uname, [...existing, single]);
+          }
+        }
+      });
+    } else if (typeof src === 'object') {
+      Object.keys(src).forEach(uname => {
+        const val = src[uname];
+        const key = String(uname || '').trim().toLowerCase();
+        if (!key) return;
+        if (Array.isArray(val)) {
+          const existing = serverHistoryByStudent.get(key) || [];
+          serverHistoryByStudent.set(key, [...existing, ...val.map(normalizeHistoryEntry).filter(Boolean)]);
+        } else if (val && typeof val === 'object') {
+          const list = extractRawArrayFromCandidates([
+            val.history,
+            val.stickerHistory,
+            val.stickerLogs,
+            val.logs,
+            val.entries,
+            val.records,
+            val.items
+          ]);
+          const existing = serverHistoryByStudent.get(key) || [];
+          serverHistoryByStudent.set(key, [...existing, ...list.map(normalizeHistoryEntry).filter(Boolean)]);
+        }
+      });
+    }
+  });
+
+  studentLists.forEach(list => {
+    if (!Array.isArray(list)) return;
+    list.forEach(s => {
+      if (!s || typeof s !== 'object') return;
+      const uname = String(s.username ?? s.userId ?? s.id ?? '').trim().toLowerCase();
+      if (!uname) return;
+      const rawArr = extractRawArrayFromCandidates([
+        s.history,
+        s.stickerHistory,
+        s.stickerLogs,
+        s.logs,
+        s.records,
+        s.entries,
+        s.items,
+        s.historyList
+      ]);
+      if (rawArr.length > 0) {
+        const existing = serverHistoryByStudent.get(uname) || [];
+        serverHistoryByStudent.set(uname, [...existing, ...rawArr.map(normalizeHistoryEntry).filter(Boolean)]);
+      }
+    });
+  });
+}
+
 function getStudentHistoryEntries(studentObj) {
-  const uname = String((studentObj && studentObj.username) || '');
-  const serverLogs = Array.isArray(studentObj && studentObj.history)
-    ? studentObj.history
-    : Array.isArray(studentObj && studentObj.stickerHistory)
-      ? studentObj.stickerHistory
-      : Array.isArray(studentObj && studentObj.logs)
-        ? studentObj.logs
-        : [];
-  const localLogs = localHistoryByStudent.get(uname) || [];
-  return [...localLogs, ...serverLogs];
+  const uname = String((studentObj && (studentObj.username || studentObj.userId || studentObj.id)) || '').trim().toLowerCase();
+  const directRaw = extractRawArrayFromCandidates([
+    studentObj && studentObj.history,
+    studentObj && studentObj.stickerHistory,
+    studentObj && studentObj.stickerLogs,
+    studentObj && studentObj.logs,
+    studentObj && studentObj.records,
+    studentObj && studentObj.entries,
+    studentObj && studentObj.items
+  ]).map(normalizeHistoryEntry).filter(Boolean);
+
+  const mappedRaw = serverHistoryByStudent.get(uname) || [];
+  const serverLogs = directRaw.length > 0 ? directRaw : mappedRaw;
+  const localLogs = (localHistoryByStudent.get(uname) || []).map(normalizeHistoryEntry).filter(Boolean);
+
+  const merged = [...localLogs, ...serverLogs];
+  const seen = new Set();
+  return merged.filter(entry => {
+    const sig = `${entry.delta}|${entry.reason}|${entry.time}`;
+    if (seen.has(sig)) return false;
+    seen.add(sig);
+    return true;
+  });
 }
 
 /* 학생 히스토리 팝업 모달 제어 */
 function openHistoryModal(username) {
-  const key = String(username || '');
+  const key = String(username || '').trim().toLowerCase();
   if (!key || !historyModalBackdrop) return;
 
   clearTimeout(historyModalCloseTimer);
@@ -623,7 +830,7 @@ function closeHistoryModal(immediate = false, syncHistory = true) {
   clearTimeout(historyModalCloseTimer);
   historyModalCloseTimer = null;
 
-  if (immediate || historyModalBackdrop.classList.contains('hidden')) {
+  if (immediate) {
     historyModalUsername = null;
     isClosingHistoryModal = false;
     historyModalBackdrop.classList.remove('is-closing');
@@ -632,33 +839,31 @@ function closeHistoryModal(immediate = false, syncHistory = true) {
     return;
   }
 
-  if (isClosingHistoryModal) return;
+  if (!historyModalUsername || isClosingHistoryModal) return;
   isClosingHistoryModal = true;
   historyModalBackdrop.classList.add('is-closing');
-
   historyModalCloseTimer = setTimeout(() => {
     historyModalUsername = null;
     isClosingHistoryModal = false;
-    historyModalBackdrop.classList.add('hidden');
     historyModalBackdrop.classList.remove('is-closing');
+    historyModalBackdrop.classList.add('hidden');
     historyModalCloseTimer = null;
+    if (syncHistory) syncModalHistoryBack('history');
   }, 240);
-
-  if (syncHistory) syncModalHistoryBack('history');
 }
 
 function renderHistoryModal() {
   if (!historyModalUsername || !historyModalBody) return;
-  const student = approvedStudents.find(s => String(s.username) === historyModalUsername)
-    || pendingStudents.find(s => String(s.username) === historyModalUsername)
+  const student = approvedStudents.find(s => String(s.username).trim().toLowerCase() === historyModalUsername)
+    || pendingStudents.find(s => String(s.username).trim().toLowerCase() === historyModalUsername)
     || { username: historyModalUsername, name: historyModalUsername };
 
   const displayName = String(student.name || student.username || historyModalUsername);
   if (historyModalTitle) {
-    historyModalTitle.textContent = `${displayName} 스티커 히스토리`;
+    setMarqueeText(historyModalTitle, `${displayName} 스티커 히스토리`);
   }
   if (historyModalSubtitle) {
-    historyModalSubtitle.textContent = `@${student.username} · 부여 및 회수 기록`;
+    setMarqueeText(historyModalSubtitle, `@${student.username} · 부여 및 회수 기록`);
   }
 
   const entries = getStudentHistoryEntries(student);
@@ -679,7 +884,12 @@ function renderHistoryModal() {
           <div class="history-log-item">
             <div class="history-log-main">
               <span class="history-delta-tag ${dClass}">${escapeHtml(dText)}</span>
-              <span class="history-reason-text">${escapeHtml(rText)}</span>
+              <span class="history-reason-text ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">${escapeHtml(rText)}</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </span>
             </div>
             ${tText ? `<span class="history-time-text">${escapeHtml(tText)}</span>` : ''}
           </div>
@@ -687,6 +897,7 @@ function renderHistoryModal() {
       }).join('')}
     </div>
   `;
+  requestAnimationFrame(updateAllUiMarquees);
 }
 
 if (closeHistoryModalBtn) {
@@ -727,7 +938,7 @@ function closeRewardModal(immediate = false, syncHistory = true) {
   clearTimeout(rewardModalCloseTimer);
   rewardModalCloseTimer = null;
 
-  if (immediate || rewardModalBackdrop.classList.contains('hidden')) {
+  if (immediate) {
     rewardModalUsername = null;
     isClosingRewardModal = false;
     rewardModalBackdrop.classList.remove('is-closing');
@@ -736,19 +947,17 @@ function closeRewardModal(immediate = false, syncHistory = true) {
     return;
   }
 
-  if (isClosingRewardModal) return;
+  if (!rewardModalUsername || isClosingRewardModal) return;
   isClosingRewardModal = true;
   rewardModalBackdrop.classList.add('is-closing');
-
   rewardModalCloseTimer = setTimeout(() => {
     rewardModalUsername = null;
     isClosingRewardModal = false;
-    rewardModalBackdrop.classList.add('hidden');
     rewardModalBackdrop.classList.remove('is-closing');
+    rewardModalBackdrop.classList.add('hidden');
     rewardModalCloseTimer = null;
+    if (syncHistory) syncModalHistoryBack('reward');
   }, 240);
-
-  if (syncHistory) syncModalHistoryBack('reward');
 }
 
 function renderRewardModal() {
@@ -765,10 +974,10 @@ function renderRewardModal() {
   const ownedCount = getOwnedRewardCount(student);
 
   if (rewardModalTitle) {
-    rewardModalTitle.textContent = `${displayName} 상품 목록`;
+    setMarqueeText(rewardModalTitle, `${displayName} 상품 목록`);
   }
   if (rewardModalSubtitle) {
-    rewardModalSubtitle.textContent = `@${uname} · 보유 ${ownedCount}개 / 전체 ${achieved.length}개`;
+    setMarqueeText(rewardModalSubtitle, `@${uname} · 보유 ${ownedCount}개 / 전체 ${achieved.length}개`);
   }
 
   if (achieved.length === 0) {
@@ -788,8 +997,13 @@ function renderRewardModal() {
         return `
           <div class="reward-chip ${isUsed ? 'is-used' : ''}">
             <div class="reward-chip-info">
-              <span class="reward-chip-label">${Number(r.milestone)}개 · ${escapeHtml(r.rewardTitle)}</span>
-              <span>[${stateText}]</span>
+              <span class="reward-chip-label ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">${Number(r.milestone)}개 · ${escapeHtml(r.rewardTitle)}</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </span>
+              <span class="reward-chip-state">[${stateText}]</span>
             </div>
             <button
               type="button"
@@ -801,6 +1015,7 @@ function renderRewardModal() {
       }).join('')}
     </div>
   `;
+  requestAnimationFrame(updateAllUiMarquees);
 }
 
 if (closeRewardModalBtn) {
@@ -845,6 +1060,9 @@ function syncBatchStickerUI() {
 
   if (toggleBatchStickerBtn) {
     toggleBatchStickerBtn.classList.toggle('is-active', isBatchStickerOpen);
+    toggleBatchStickerBtn.textContent = isBatchStickerOpen
+      ? '학생 스티커 일괄 수정 모드 OFF'
+      : '학생 스티커 일괄 수정 모드 ON';
     toggleBatchStickerBtn.disabled = isBatchStickerRunning;
   }
 
@@ -857,6 +1075,15 @@ function syncBatchStickerUI() {
       .map(rText => `<option value="${escapeHtml(rText)}" ${batchReason === rText ? 'selected' : ''}>${escapeHtml(rText)}</option>`)
       .join('');
     batchReasonSelect.disabled = isBatchStickerRunning;
+  }
+
+  if (batchCustomReasonInput) {
+    const isCustom = batchReason === CUSTOM_REASON_OPTION;
+    batchCustomReasonInput.classList.toggle('hidden', !isCustom);
+    batchCustomReasonInput.disabled = isBatchStickerRunning || !isCustom;
+    if (batchCustomReasonInput.value !== batchCustomReason) {
+      batchCustomReasonInput.value = batchCustomReason;
+    }
   }
 
   const deltaLabel = batchDelta > 0 ? `+${batchDelta}` : `${batchDelta}`;
@@ -876,13 +1103,23 @@ function syncBatchStickerUI() {
 
   const count = selectedBatchUsernames.size;
   if (batchSelectedSummary) {
-    batchSelectedSummary.textContent = `선택된 학생 ${count}명 · 같은 사유와 같은 수량(${deltaLabel})으로 일괄 반영됩니다.`;
+    setMarqueeText(
+      batchSelectedSummary,
+      `선택된 학생 ${count}명 · 같은 사유와 같은 수량(${deltaLabel})으로 일괄 반영됩니다.`
+    );
   }
-  if (batchSelectAllBtn) batchSelectAllBtn.disabled = isBatchStickerRunning || approvedStudents.length === 0;
-  if (batchClearSelectBtn) batchClearSelectBtn.disabled = isBatchStickerRunning || count === 0;
-  if (cancelBatchStickerBtn) cancelBatchStickerBtn.disabled = isBatchStickerRunning;
+
+  const filtered = getFilteredApprovedStudents();
+  const allFilteredSelected = filtered.length > 0 && filtered.every(s => selectedBatchUsernames.has(String(s.username)));
+  if (batchSelectAllBtn) {
+    batchSelectAllBtn.classList.toggle('hidden', !isBatchStickerOpen);
+    batchSelectAllBtn.textContent = allFilteredSelected ? '선택 해제' : '전체 선택';
+    batchSelectAllBtn.disabled = isBatchStickerRunning || filtered.length === 0;
+  }
+
   if (applyBatchStickerBtn) {
-    applyBatchStickerBtn.textContent = `선택 학생 일괄 반영 (${deltaLabel})`;
+    applyBatchStickerBtn.classList.toggle('hidden', count === 0);
+    applyBatchStickerBtn.textContent = `일괄로 해당 스티커로 반영하기 (${deltaLabel})`;
     applyBatchStickerBtn.disabled = isBatchStickerRunning || count === 0;
   }
 }
@@ -901,19 +1138,11 @@ window.toggleBatchStudentSelect = function(username, checked) {
 
 if (toggleBatchStickerBtn) {
   toggleBatchStickerBtn.addEventListener('click', () => {
+    if (isBatchStickerRunning) return;
     isBatchStickerOpen = !isBatchStickerOpen;
     if (isBatchStickerOpen) {
       openStickerDrawerUsername = null;
-      syncBatchStickerUI();
     }
-    renderApprovedList();
-  });
-}
-
-if (cancelBatchStickerBtn) {
-  cancelBatchStickerBtn.addEventListener('click', () => {
-    if (isBatchStickerRunning) return;
-    isBatchStickerOpen = false;
     syncBatchStickerUI();
     renderApprovedList();
   });
@@ -921,18 +1150,15 @@ if (cancelBatchStickerBtn) {
 
 if (batchSelectAllBtn) {
   batchSelectAllBtn.addEventListener('click', () => {
-    if (isBatchStickerRunning) return;
+    if (isBatchStickerRunning || !isBatchStickerOpen) return;
     const targets = getFilteredApprovedStudents();
-    targets.forEach(s => selectedBatchUsernames.add(String(s.username)));
-    syncBatchStickerUI();
-    renderApprovedList();
-  });
-}
-
-if (batchClearSelectBtn) {
-  batchClearSelectBtn.addEventListener('click', () => {
-    if (isBatchStickerRunning) return;
-    selectedBatchUsernames.clear();
+    if (targets.length === 0) return;
+    const allFilteredSelected = targets.every(s => selectedBatchUsernames.has(String(s.username)));
+    if (allFilteredSelected) {
+      targets.forEach(s => selectedBatchUsernames.delete(String(s.username)));
+    } else {
+      targets.forEach(s => selectedBatchUsernames.add(String(s.username)));
+    }
     syncBatchStickerUI();
     renderApprovedList();
   });
@@ -941,14 +1167,25 @@ if (batchClearSelectBtn) {
 if (batchReasonSelect) {
   batchReasonSelect.addEventListener('change', (e) => {
     batchReason = String(e.target.value || '');
-    const matchedTip = stickerTips.find(t => t.text === batchReason);
-    if (matchedTip) {
-      const parsed = parseInt(String(matchedTip.delta), 10);
-      if (Number.isFinite(parsed) && parsed !== 0) {
-        batchDelta = normalizeNonZeroDelta(parsed, 1);
+    if (batchReason !== CUSTOM_REASON_OPTION) {
+      const matchedTip = stickerTips.find(t => !t.isDeleted && t.text === batchReason);
+      if (matchedTip) {
+        const parsed = parseInt(String(matchedTip.delta), 10);
+        if (Number.isFinite(parsed) && parsed !== 0) {
+          batchDelta = normalizeNonZeroDelta(parsed, 1);
+        }
       }
     }
     syncBatchStickerUI();
+    if (batchReason === CUSTOM_REASON_OPTION && batchCustomReasonInput) {
+      batchCustomReasonInput.focus();
+    }
+  });
+}
+
+if (batchCustomReasonInput) {
+  batchCustomReasonInput.addEventListener('input', (e) => {
+    batchCustomReason = String(e.target.value || '');
   });
 }
 
@@ -968,6 +1205,11 @@ if (batchDeltaWheelBox) {
     e.preventDefault();
     stepBatchDelta(e.deltaY < 0 ? 1 : -1);
   }, { passive: false });
+
+  attachDragDeltaControl(batchDeltaWheelBox, () => batchDelta, (nextVal) => {
+    batchDelta = nextVal;
+    syncBatchStickerUI();
+  });
 }
 
 if (applyBatchStickerBtn) {
@@ -977,7 +1219,10 @@ if (applyBatchStickerBtn) {
     if (targets.length === 0) return;
 
     const delta = normalizeNonZeroDelta(batchDelta, 1);
-    const reason = String(batchReason || '').trim() || getReasonOptions()[0] || '참 잘했어요';
+    const trimmedCustom = String(batchCustomReason || '').trim();
+    const reason = batchReason === CUSTOM_REASON_OPTION
+      ? (trimmedCustom || '기타')
+      : (String(batchReason || '').trim() || getReasonOptions()[0] || '참 잘했어요');
     const deltaLabel = delta > 0 ? `+${delta}` : `${delta}`;
 
     const confirmed = confirm(`선택한 학생 ${targets.length}명에게 '${reason}' 사유로 스티커 ${deltaLabel}개를 일괄 반영할까요?`);
@@ -1020,13 +1265,14 @@ if (applyBatchStickerBtn) {
         }
 
         successCount += 1;
-        const prev = localHistoryByStudent.get(uname) || [];
+        const normKey = String(uname || '').trim().toLowerCase();
+        const prev = localHistoryByStudent.get(normKey) || [];
         prev.unshift({
           delta,
           reason,
           time: formatNowKorean()
         });
-        localHistoryByStudent.set(uname, prev);
+        localHistoryByStudent.set(normKey, prev);
         selectedBatchUsernames.delete(uname);
       }
 
@@ -1046,6 +1292,60 @@ if (applyBatchStickerBtn) {
       renderApprovedList();
     }
   });
+}
+
+/* 드래그로 스티커 증감값(0 제외) 조절하는 헬퍼 */
+function attachDragDeltaControl(targetEl, getCurrentVal, setNextVal) {
+  if (!targetEl) return;
+  let dragging = false;
+  let startCoord = 0;
+  let startVal = 1;
+  let moved = false;
+
+  const computeFromOffset = (deltaPx) => {
+    const stepSize = 14;
+    const rawSteps = Math.round(deltaPx / stepSize);
+    let candidate = startVal + rawSteps;
+    if (candidate > MAX_STICKER_DELTA) candidate = MAX_STICKER_DELTA;
+    if (candidate < MIN_STICKER_DELTA) candidate = MIN_STICKER_DELTA;
+    if (candidate === 0) {
+      candidate = deltaPx >= 0 ? 1 : -1;
+    }
+    return normalizeNonZeroDelta(candidate, startVal);
+  };
+
+  const onMouseDown = (e) => {
+    if (e.button !== 0) return;
+    if (e.target && e.target.closest('button')) return;
+    dragging = true;
+    moved = false;
+    startCoord = e.clientY - e.clientX * 0.45;
+    startVal = normalizeNonZeroDelta(getCurrentVal(), 1);
+    document.body.style.cursor = 'ns-resize';
+  };
+
+  const onMouseMove = (e) => {
+    if (!dragging) return;
+    const currentCoord = e.clientY - e.clientX * 0.45;
+    const diff = startCoord - currentCoord;
+    if (Math.abs(diff) >= 6) {
+      moved = true;
+    }
+    if (moved) {
+      const nextVal = computeFromOffset(diff);
+      setNextVal(nextVal);
+    }
+  };
+
+  const onMouseUp = () => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.style.cursor = '';
+  };
+
+  targetEl.addEventListener('mousedown', onMouseDown);
+  window.addEventListener('mousemove', onMouseMove);
+  window.addEventListener('mouseup', onMouseUp);
 }
 
 /* 우측 상단 스택형 상태 알림바 관리 */
@@ -1181,7 +1481,7 @@ function updateMarqueeOverflow() {
 }
 
 window.addEventListener('resize', () => {
-  requestAnimationFrame(updateMarqueeOverflow);
+  requestAnimationFrame(updateAllUiMarquees);
 });
 
 function normalizeGoalValue(val) {
@@ -1276,9 +1576,10 @@ function startSessionCountdown(expiresAt = Date.now() + SESSION_DURATION_MS) {
 }
 
 function syncHubSummary() {
+  const activeTipsCount = stickerTips.filter(t => !t.isDeleted).length;
   if (hubPendingSummary) hubPendingSummary.textContent = `${pendingStudents.length}명`;
   if (hubApprovedSummary) hubApprovedSummary.textContent = `${approvedStudents.length}명`;
-  if (hubTipsSummary) hubTipsSummary.textContent = `${stickerTips.length}개`;
+  if (hubTipsSummary) hubTipsSummary.textContent = `${activeTipsCount}개`;
   if (hubGoalSummary) hubGoalSummary.textContent = `${goalCount}개`;
 }
 
@@ -1591,7 +1892,7 @@ function applyCategoryView(categoryKey, options = {}) {
     if (scrollTop) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-    requestAnimationFrame(updateMarqueeOverflow);
+    requestAnimationFrame(updateAllUiMarquees);
     return;
   }
 
@@ -1636,7 +1937,7 @@ function applyCategoryView(categoryKey, options = {}) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   requestAnimationFrame(() => {
-    updateMarqueeOverflow();
+    updateAllUiMarquees();
     syncCategoryHeaderByScroll();
   });
 }
@@ -1712,13 +2013,18 @@ window.addEventListener('popstate', (e) => {
       return;
     }
 
+    if (suppressDepthAnimOnce) {
+      suppressDepthAnimOnce = false;
+      return;
+    }
+
     const state = e.state;
     if (state && state.adminDepth === 'detail' && state.category) {
       applyCategoryView(state.category, {
         pushHistory: false,
         replaceHistory: false,
         scrollTop: true,
-        direction: 'backward',
+        direction: null,
         animateTarget: state.pendingSub ? categoryPanels.pending : categoryPanels[state.category],
         pendingSub: Boolean(state.pendingSub)
       });
@@ -1828,7 +2134,7 @@ async function enterDashboardWithPassword(pw, options = {}) {
   playLoginStaggerAnimation();
   startSessionCountdown(expiresAt);
   scheduleIdleScreensaver();
-  requestAnimationFrame(updateMarqueeOverflow);
+  requestAnimationFrame(updateAllUiMarquees);
 
   if (isFreshLogin) {
     showToast('환영해요~ 수아쌤!', TOAST_DURATION_MS);
@@ -1889,6 +2195,8 @@ function logout(msg, options = {}) {
   sessionExpiresAt = 0;
   selectedPendingUsernames.clear();
   selectedBatchUsernames.clear();
+  serverHistoryByStudent.clear();
+  localHistoryByStudent.clear();
   isBatchStickerOpen = false;
   pendingSearchQuery = '';
   approvedSearchQuery = '';
@@ -1935,6 +2243,16 @@ if (logoutBtn) {
   logoutBtn.addEventListener('click', () => logout());
 }
 
+function sortApprovedByKorean(list) {
+  return list.slice().sort((a, b) => {
+    const nameA = String((a && (a.name || a.username)) || '').trim();
+    const nameB = String((b && (b.name || b.username)) || '').trim();
+    const cmp = nameA.localeCompare(nameB, 'ko', { sensitivity: 'base' });
+    if (cmp !== 0) return cmp;
+    return String((a && a.username) || '').localeCompare(String((b && b.username) || ''), 'ko');
+  });
+}
+
 async function loadAdminData(options = {}) {
   const { silent = true } = typeof options === 'boolean' ? { silent: !options } : options;
   if (!silent) {
@@ -1949,7 +2267,11 @@ async function loadAdminData(options = {}) {
       setLastRefreshedTimeText(doneTime);
 
       pendingStudents = Array.isArray(res.pendingStudents) ? res.pendingStudents : [];
-      approvedStudents = Array.isArray(res.approvedStudents) ? res.approvedStudents : [];
+      const rawApproved = Array.isArray(res.approvedStudents) ? res.approvedStudents : [];
+      approvedStudents = sortApprovedByKorean(rawApproved);
+
+      hydrateHistoriesFromApiResponse(res, [pendingStudents, approvedStudents]);
+
       const validPendingSet = new Set(pendingStudents.map(s => String(s.username)));
       selectedPendingUsernames = new Set(
         Array.from(selectedPendingUsernames).filter(u => validPendingSet.has(u))
@@ -1958,7 +2280,9 @@ async function loadAdminData(options = {}) {
         ? res.stickerTips
             .map(t => ({
               text: String(t.text || '').trim(),
-              delta: formatDeltaValue(t.delta)
+              delta: formatDeltaValue(t.delta),
+              isUnsaved: false,
+              isDeleted: false
             }))
             .filter(t => t.text)
         : [];
@@ -2007,10 +2331,10 @@ async function loadAdminData(options = {}) {
 function formatDeltaValue(raw) {
   const str = String(raw || '').trim();
   if (/^[+-]?\d+$/.test(str)) {
-    const num = Number(str);
+    const num = normalizeNonZeroDelta(Number(str), 1);
     return num > 0 ? `+${num}` : String(num);
   }
-  return str || '+1';
+  return '+1';
 }
 
 function renderMilestoneInputs() {
@@ -2103,8 +2427,33 @@ if (rewardsForm) {
   });
 }
 
+function stepNewTipDelta(direction) {
+  if (!newTipDelta) return;
+  const parsed = parseInt(String(newTipDelta.value || '+1'), 10);
+  const nextVal = stepNonZeroDelta(parsed, direction);
+  newTipDelta.value = nextVal > 0 ? `+${nextVal}` : `${nextVal}`;
+}
+
+if (newTipMinusBtn) {
+  newTipMinusBtn.addEventListener('click', () => stepNewTipDelta(-1));
+}
+
+if (newTipPlusBtn) {
+  newTipPlusBtn.addEventListener('click', () => stepNewTipDelta(1));
+}
+
+window.stepTipItemDelta = function(index, direction) {
+  if (!stickerTips[index] || stickerTips[index].isDeleted) return;
+  const current = parseInt(String(stickerTips[index].delta), 10);
+  const nextVal = stepNonZeroDelta(current, direction);
+  const formatted = nextVal > 0 ? `+${nextVal}` : `${nextVal}`;
+  stickerTips[index].delta = formatted;
+  renderTips();
+};
+
 function renderTips() {
-  if (tipsCount) tipsCount.textContent = stickerTips.length;
+  const activeTipsCount = stickerTips.filter(t => !t.isDeleted).length;
+  if (tipsCount) tipsCount.textContent = activeTipsCount;
   if (!tipsList) return;
   tipsList.innerHTML = '';
 
@@ -2114,37 +2463,33 @@ function renderTips() {
   }
 
   stickerTips.forEach((tip, idx) => {
+    const isDeleted = Boolean(tip.isDeleted);
+    const rowClasses = ['item-row'];
+    if (isDeleted) {
+      rowClasses.push('tip-deleted');
+    } else if (tip.isUnsaved) {
+      rowClasses.push('tip-unsaved');
+    }
+
     const row = document.createElement('div');
-    row.className = 'item-row';
+    row.className = rowClasses.join(' ');
     row.innerHTML = `
       <div class="tip-edit-row">
         <div class="tip-edit-inputs">
-          <input
-            type="text"
-            class="tip-text-input"
-            value="${escapeHtml(tip.text)}"
-            onchange="updateTipDraft(${idx}, 'text', this.value)"
-            placeholder="TIP 내용"
-          />
-          <input
-            type="text"
-            class="tip-delta-input"
-            value="${escapeHtml(tip.delta)}"
-            onchange="updateTipDraft(${idx}, 'delta', this.value)"
-            placeholder="+1"
-          />
+          <input type="text" class="tip-text-input" value="${escapeHtml(tip.text)}" ${isDeleted ? 'disabled' : ''} onchange="updateTipDraft(${idx}, 'text', this.value)" placeholder="TIP 내용" /><div class="tip-stepper-group" aria-label="TIP 스티커 수치 조절"><button type="button" class="tip-step-btn" aria-label="TIP 수치 감소" ${isDeleted ? 'disabled' : ''} onclick="stepTipItemDelta(${idx}, -1)">−</button><input type="text" class="tip-delta-input" value="${escapeHtml(tip.delta)}" ${isDeleted ? 'disabled' : ''} onchange="updateTipDraft(${idx}, 'delta', this.value)" title="0 제외" placeholder="+1" /><button type="button" class="tip-step-btn" aria-label="TIP 수치 증가" ${isDeleted ? 'disabled' : ''} onclick="stepTipItemDelta(${idx}, 1)">+</button></div>
         </div>
         <div class="action-group">
-          <button type="button" class="btn-action btn-reject" onclick="deleteTipItem(${idx})">삭제</button>
+          <button type="button" class="btn-action ${isDeleted ? 'btn-approve' : 'btn-reject'}" onclick="deleteTipItem(${idx})">${isDeleted ? '삭제 취소' : '삭제'}</button>
         </div>
       </div>
     `;
+
     tipsList.appendChild(row);
   });
 }
 
 window.updateTipDraft = function(index, field, value) {
-  if (!stickerTips[index]) return;
+  if (!stickerTips[index] || stickerTips[index].isDeleted) return;
   if (field === 'text') {
     stickerTips[index].text = String(value || '');
   } else if (field === 'delta') {
@@ -2153,9 +2498,16 @@ window.updateTipDraft = function(index, field, value) {
 };
 
 window.deleteTipItem = function(index) {
-  stickerTips.splice(index, 1);
+  if (!stickerTips[index]) return;
+  const nextDeleted = !stickerTips[index].isDeleted;
+  stickerTips[index].isDeleted = nextDeleted;
   renderTips();
-  showToast('TIP 항목이 목록에서 제거되었습니다. 저장 버튼을 눌러 반영하세요.', TOAST_DURATION_MS);
+
+  if (nextDeleted) {
+    showToast('삭제 예정으로 빨간색 표시되었습니다. "스티커 TIP 저장하기"를 눌러 DB에 반영하세요.', TOAST_DURATION_MS);
+  } else {
+    showToast('삭제 표시가 취소되었습니다.', TOAST_DURATION_MS);
+  }
 };
 
 if (addTipForm) {
@@ -2165,11 +2517,11 @@ if (addTipForm) {
     const delta = formatDeltaValue(newTipDelta.value);
     if (!text) return;
 
-    stickerTips.push({ text, delta });
+    stickerTips.push({ text, delta, isUnsaved: true, isDeleted: false });
     newTipText.value = '';
     newTipDelta.value = '+1';
     renderTips();
-    showToast('TIP이 추가되었습니다. "TIP 변경사항 저장"을 눌러 DB에 저장하세요.', TOAST_DURATION_MS);
+    showToast('TIP이 추가되었습니다. "스티커 TIP 저장하기"를 눌러 DB에 저장하세요.', TOAST_DURATION_MS);
   });
 }
 
@@ -2179,9 +2531,10 @@ if (saveTipsBtn) {
     const deltaInputs = tipsList.querySelectorAll('.tip-delta-input');
     const preparedTips = [];
 
-    for (let i = 0; i < textInputs.length; i++) {
-      const tVal = textInputs[i].value.trim();
-      const dVal = formatDeltaValue(deltaInputs[i] ? deltaInputs[i].value : '+1');
+    for (let i = 0; i < stickerTips.length; i++) {
+      if (stickerTips[i] && stickerTips[i].isDeleted) continue;
+      const tVal = (textInputs[i] ? textInputs[i].value : stickerTips[i].text || '').trim();
+      const dVal = formatDeltaValue(deltaInputs[i] ? deltaInputs[i].value : (stickerTips[i].delta || '+1'));
       if (tVal) {
         preparedTips.push({ text: tVal, delta: dVal });
       }
@@ -2189,7 +2542,7 @@ if (saveTipsBtn) {
 
     await runBackgroundTask({
       pendingText: '스티커 TIP 반영 중...',
-      doneText: '스티커 TIP 반영 완료!',
+      doneText: '스티커 TIP 저장 완료!',
       failText: '스티커 TIP 저장에 실패했습니다.',
       requestPayload: {
         action: 'updateStickerTips',
@@ -2221,7 +2574,7 @@ function getFilteredApprovedStudents() {
 
 function syncPendingSelectionUI(filteredStudents = getFilteredPendingStudents()) {
   const selectedCount = selectedPendingUsernames.size;
-  const canShowSelectAll = filteredStudents.length >= 2;
+  const canShowSelectAll = filteredStudents.length > 0;
 
   if (pendingSelectedCount) {
     pendingSelectedCount.textContent = `선택 ${selectedCount}명`;
@@ -2231,11 +2584,11 @@ function syncPendingSelectionUI(filteredStudents = getFilteredPendingStudents())
     selectAllPendingBtn.classList.toggle('hidden', !canShowSelectAll);
     if (!canShowSelectAll || isBulkPendingRunning) {
       selectAllPendingBtn.disabled = true;
-      selectAllPendingBtn.textContent = '모두 선택';
+      selectAllPendingBtn.textContent = '전체 선택';
     } else {
       selectAllPendingBtn.disabled = false;
       const allFilteredSelected = filteredStudents.every(s => selectedPendingUsernames.has(String(s.username)));
-      selectAllPendingBtn.textContent = allFilteredSelected ? '선택 해제' : '모두 선택';
+      selectAllPendingBtn.textContent = allFilteredSelected ? '전체 해제' : '전체 선택';
     }
   }
   const hasSelection = selectedCount > 0;
@@ -2270,6 +2623,7 @@ if (pendingSearchInput) {
 if (approvedSearchInput) {
   approvedSearchInput.addEventListener('input', (e) => {
     approvedSearchQuery = e.target.value || '';
+    syncBatchStickerUI();
     renderApprovedList();
   });
 }
@@ -2277,7 +2631,7 @@ if (approvedSearchInput) {
 if (selectAllPendingBtn) {
   selectAllPendingBtn.addEventListener('click', () => {
     const filtered = getFilteredPendingStudents();
-    if (filtered.length < 2) return;
+    if (filtered.length === 0) return;
 
     const allFilteredSelected = filtered.every(s => selectedPendingUsernames.has(String(s.username)));
     if (allFilteredSelected) {
@@ -2295,13 +2649,13 @@ async function processSelectedPendingDecision(decision) {
 
   const isApprove = decision === 'APPROVE';
   const actionLabel = isApprove ? '승인' : '거절';
-  const confirmed = confirm(`선택한 학생 ${targets.length}명을 ${actionLabel} 처리할까요?`);
+  const confirmed = confirm(`선택한 항목 ${targets.length}명을 ${actionLabel} 처리할까요?`);
   if (!confirmed) return;
 
   isBulkPendingRunning = true;
   syncPendingSelectionUI();
 
-  const taskBanner = createStatusTask(`선택 학생 ${actionLabel} 중...`);
+  const taskBanner = createStatusTask(`선택 항목 ${actionLabel} 중...`);
 
   let successCount = 0;
   let stoppedWithError = false;
@@ -2309,7 +2663,7 @@ async function processSelectedPendingDecision(decision) {
   try {
     for (let i = 0; i < targets.length; i++) {
       const username = targets[i];
-      taskBanner.update(`선택 학생 ${actionLabel} 중... (${i + 1}/${targets.length})`);
+      taskBanner.update(`선택 항목 ${actionLabel} 중... (${i + 1}/${targets.length})`);
 
       const res = await callApi({
         action: 'setStudentApproval',
@@ -2330,7 +2684,7 @@ async function processSelectedPendingDecision(decision) {
 
       if (res.status !== 'success') {
         stoppedWithError = true;
-        taskBanner.fail(res.message || `${username} ${actionLabel} 실패`, TOAST_DURATION_MS);
+        taskBanner.fail(res.message || `선택 항목 ${actionLabel}에 실패했습니다.`, TOAST_DURATION_MS);
         break;
       }
 
@@ -2343,341 +2697,109 @@ async function processSelectedPendingDecision(decision) {
     }
 
     if (!stoppedWithError && successCount > 0) {
-      taskBanner.complete(`선택 학생 ${successCount}명 ${actionLabel} 완료!`, TOAST_DURATION_MS);
+      taskBanner.complete(`선택 항목 ${successCount}명 ${actionLabel} 완료!`, TOAST_DURATION_MS);
     }
   } catch (err) {
     console.error(err);
-    taskBanner.fail((err && err.message) || `선택 학생 ${actionLabel} 중 오류 발생`, TOAST_DURATION_MS);
+    taskBanner.fail((err && err.message) || `선택 항목 ${actionLabel} 중 오류가 발생했습니다.`, TOAST_DURATION_MS);
   } finally {
     isBulkPendingRunning = false;
     syncPendingSelectionUI();
+    renderPendingList();
   }
 }
 
 if (approveSelectedPendingBtn) {
-  approveSelectedPendingBtn.addEventListener('click', () => {
-    if (approveSelectedPendingBtn.disabled) return;
-    processSelectedPendingDecision('APPROVE');
-  });
+  approveSelectedPendingBtn.addEventListener('click', () => processSelectedPendingDecision('APPROVE'));
 }
 
 if (rejectSelectedPendingBtn) {
-  rejectSelectedPendingBtn.addEventListener('click', () => {
-    if (rejectSelectedPendingBtn.disabled) return;
-    processSelectedPendingDecision('REJECT');
-  });
+  rejectSelectedPendingBtn.addEventListener('click', () => processSelectedPendingDecision('REJECT'));
+}
+
+function renderAll() {
+  renderPendingList();
+  renderApprovedList();
+  renderDangerList();
 }
 
 function renderPendingList() {
+  if (pendingCount) pendingCount.textContent = `${pendingStudents.length}명`;
+  if (pendingDetailCount) pendingDetailCount.textContent = `${pendingStudents.length}명`;
   if (!pendingList) return;
+  pendingList.innerHTML = '';
+
   const filtered = getFilteredPendingStudents();
   syncPendingSelectionUI(filtered);
 
-  pendingList.innerHTML = '';
   if (pendingStudents.length === 0) {
-    pendingList.innerHTML = '<p class="empty-msg">승인 대기 중인 학생 계정이 없습니다.</p>';
+    pendingList.innerHTML = '<p class="empty-msg">승인 대기 중인 학생이 없습니다.</p>';
     return;
   }
 
   if (filtered.length === 0) {
-    pendingList.innerHTML = '<p class="empty-msg">조회 조건에 일치하는 학생이 없습니다.</p>';
+    pendingList.innerHTML = `<p class="empty-msg">'${escapeHtml(pendingSearchQuery.trim())}'에 해당하는 대기 학생이 없습니다.</p>`;
     return;
   }
 
   filtered.forEach(s => {
-    const uname = String(s.username || '');
-    const displayName = String(s.name || uname);
+    const uname = String(s.username);
     const isChecked = selectedPendingUsernames.has(uname);
     const row = document.createElement('div');
     row.className = `item-row${isChecked ? ' is-checked' : ''}`;
     row.innerHTML = `
       <div class="item-meta">
-        <div class="item-title-line">
-          <label class="pending-check-label">
-            <input
-              type="checkbox"
-              class="pending-checkbox"
-              ${isChecked ? 'checked' : ''}
-              onchange="togglePendingStudentSelect('${escapeJs(uname)}', this.checked)"
-              aria-label="${escapeHtml(displayName)} 선택"
-            />
-            <span class="item-name">${escapeHtml(displayName)}</span>
-          </label>
-          <span class="item-id">@${escapeHtml(uname)}</span>
-        </div>
-        <span class="item-sub">신청일: ${escapeHtml(s.createdAt)}</span>
+        <label class="pending-check-label">
+          <input
+            type="checkbox"
+            class="pending-checkbox"
+            ${isChecked ? 'checked' : ''}
+            ${isBulkPendingRunning ? 'disabled' : ''}
+            onchange="togglePendingStudentSelect('${escapeJs(uname)}', this.checked)"
+          />
+          <span class="item-title-line">
+            <span class="item-name ui-marquee-wrap" data-marquee="true">
+              <span class="ui-marquee-track">
+                <span class="ui-marquee-text">${escapeHtml(s.name)}</span>
+                <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+              </span>
+            </span>
+            <span class="item-id ui-marquee-wrap" data-marquee="true">
+              <span class="ui-marquee-track">
+                <span class="ui-marquee-text">@${escapeHtml(uname)}</span>
+                <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+              </span>
+            </span>
+          </span>
+        </label>
+        <span class="item-sub ui-marquee-wrap" data-marquee="true">
+          <span class="ui-marquee-track">
+            <span class="ui-marquee-text">신청일: ${escapeHtml(s.createdAt || '-')}</span>
+            <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+          </span>
+        </span>
       </div>
       <div class="action-group">
-        <button type="button" class="btn-action btn-approve" onclick="decideApproval('${escapeJs(uname)}', 'APPROVE', '${escapeJs(displayName)}')">승인</button>
-        <button type="button" class="btn-action btn-reject" onclick="decideApproval('${escapeJs(uname)}', 'REJECT', '${escapeJs(displayName)}')">거절</button>
+        <button type="button" class="btn-action btn-approve" ${isBulkPendingRunning ? 'disabled' : ''} onclick="decideApproval('${escapeJs(uname)}', '${escapeJs(s.name)}', 'APPROVE')">승인</button>
+        <button type="button" class="btn-action btn-reject" ${isBulkPendingRunning ? 'disabled' : ''} onclick="decideApproval('${escapeJs(uname)}', '${escapeJs(s.name)}', 'REJECT')">거절</button>
       </div>
     `;
     pendingList.appendChild(row);
   });
+
+  requestAnimationFrame(updateAllUiMarquees);
 }
 
-window.toggleStickerDrawer = function(username) {
-  const key = String(username || '');
-  openStickerDrawerUsername = openStickerDrawerUsername === key ? null : key;
-  if (openStickerDrawerUsername === key) {
-    getStickerDraft(key);
-  }
-  renderApprovedList();
-};
-
-window.openStudentRewardPopup = function(username) {
-  openRewardModal(username);
-};
-
-window.openStudentHistoryPopup = function(username) {
-  openHistoryModal(username);
-};
-
-window.onDraftReasonChange = function(username, reasonVal) {
-  const draft = getStickerDraft(username);
-  draft.reason = String(reasonVal || '');
-  const matchedTip = stickerTips.find(t => t.text === draft.reason);
-  if (matchedTip) {
-    const parsed = parseInt(String(matchedTip.delta), 10);
-    if (Number.isFinite(parsed) && parsed !== 0) {
-      draft.delta = normalizeNonZeroDelta(parsed, 1);
-    }
-  }
-  renderApprovedList();
-};
-
-window.stepDraftDelta = function(username, direction) {
-  const draft = getStickerDraft(username);
-  draft.delta = stepNonZeroDelta(draft.delta, direction);
-  renderApprovedList();
-};
-
-window.applyDraftStickerChange = async function(username, studentName = '') {
-  const key = String(username || '');
-  const draft = getStickerDraft(key);
-  const delta = normalizeNonZeroDelta(draft.delta, 1);
-  const reason = String(draft.reason || '').trim() || getReasonOptions()[0] || '참 잘했어요';
-  const labelName = studentName || `@${key}`;
-  const deltaLabel = delta > 0 ? `+${delta}` : `${delta}`;
-
-  const ok = await runBackgroundTask({
-    pendingText: `${labelName} 스티커(${deltaLabel}) 반영 중...`,
-    doneText: `${labelName} 스티커(${deltaLabel}) 반영 완료!`,
-    failText: `${labelName} 스티커 변경에 실패했습니다.`,
-    requestPayload: {
-      action: 'updateSticker',
-      username: key,
-      delta,
-      reason
-    },
-    onSuccess: () => {
-      const prev = localHistoryByStudent.get(key) || [];
-      prev.unshift({
-        delta,
-        reason,
-        time: formatNowKorean()
-      });
-      localHistoryByStudent.set(key, prev);
-      openStickerDrawerUsername = null;
-    }
-  });
-
-  if (ok) {
-    renderAll();
-  }
-};
-
-function renderApprovedList() {
-  if (!approvedList) return;
-  const filtered = getFilteredApprovedStudents();
-  approvedList.innerHTML = '';
-
-  if (approvedStudents.length === 0) {
-    approvedList.innerHTML = '<p class="empty-msg">승인된 학생이 없습니다.</p>';
-    return;
-  }
-
-  if (filtered.length === 0) {
-    approvedList.innerHTML = '<p class="empty-msg">조회 조건에 일치하는 승인 학생이 없습니다.</p>';
-    return;
-  }
-
-  const reasons = getReasonOptions();
-
-  filtered.forEach(s => {
-    const uname = String(s.username || '');
-    const displayName = String(s.name || uname);
-    const ownedCount = getOwnedRewardCount(s);
-    const isStickerOpen = openStickerDrawerUsername === uname;
-    const isRewardModalOpen = rewardModalUsername === uname && !isClosingRewardModal;
-    const isBatchChecked = selectedBatchUsernames.has(uname);
-    const draft = getStickerDraft(uname);
-    const deltaFormatted = draft.delta > 0 ? `+${draft.delta}` : `${draft.delta}`;
-    const deltaColorClass = draft.delta > 0 ? 'is-plus' : 'is-minus';
-
-    const reasonOptionsHtml = reasons.map(rText => {
-      const selectedAttr = draft.reason === rText ? 'selected' : '';
-      return `<option value="${escapeHtml(rText)}" ${selectedAttr}>${escapeHtml(rText)}</option>`;
-    }).join('');
-
-    const stickerDrawerHtml = isStickerOpen ? `
-      <div class="sticker-adjust-drawer" role="region" aria-label="${escapeHtml(displayName)} 스티커 변경 설정">
-        <div class="sticker-drawer-grid">
-          <div class="sticker-field-group">
-            <label class="sticker-field-label" for="reasonSelect_${escapeHtml(uname)}">스티커 사유 선택</label>
-            <select
-              id="reasonSelect_${escapeHtml(uname)}"
-              onchange="onDraftReasonChange('${escapeJs(uname)}', this.value)"
-            >
-              ${reasonOptionsHtml}
-            </select>
-          </div>
-          <div class="sticker-field-group">
-            <span class="sticker-field-label">부여 / 회수 수량 (0 제외 · 휠 조절 가능)</span>
-            <div class="delta-wheel-box" data-wheel-username="${escapeJs(uname)}">
-              <button
-                type="button"
-                class="delta-wheel-btn"
-                aria-label="스티커 수량 감소"
-                onclick="stepDraftDelta('${escapeJs(uname)}', -1)"
-              >−</button>
-              <div class="delta-wheel-center" title="마우스 휠을 위/아래로 움직여 조절하세요">
-                <span class="delta-wheel-val ${deltaColorClass}">${deltaFormatted}</span>
-                <span class="delta-wheel-hint">휠 ↑↓ · 0 제외</span>
-              </div>
-              <button
-                type="button"
-                class="delta-wheel-btn"
-                aria-label="스티커 수량 증가"
-                onclick="stepDraftDelta('${escapeJs(uname)}', 1)"
-              >+</button>
-            </div>
-          </div>
-        </div>
-        <div class="sticker-drawer-actions">
-          <button type="button" class="btn-outline btn-sm" onclick="toggleStickerDrawer('${escapeJs(uname)}')">취소</button>
-          <button
-            type="button"
-            class="btn-primary btn-sm"
-            onclick="applyDraftStickerChange('${escapeJs(uname)}', '${escapeJs(displayName)}')"
-          >스티커 ${deltaFormatted} 반영</button>
-        </div>
-      </div>
-    ` : '';
-
-    const batchCheckboxHtml = isBatchStickerOpen ? `
-      <input
-        type="checkbox"
-        class="pending-checkbox"
-        ${isBatchChecked ? 'checked' : ''}
-        onchange="toggleBatchStudentSelect('${escapeJs(uname)}', this.checked)"
-        aria-label="${escapeHtml(displayName)} 일괄 수정 선택"
-      />
-    ` : '';
-
-    const row = document.createElement('div');
-    row.className = `item-row student-manage-row${isBatchChecked && isBatchStickerOpen ? ' is-checked' : ''}`;
-    row.innerHTML = `
-      <div class="student-main-top">
-        <div class="item-meta">
-          <div class="item-title-line">
-            <div class="student-name-group">
-              ${batchCheckboxHtml}
-              <span class="item-name">${escapeHtml(displayName)}</span>
-            </div>
-            <span class="item-id">@${escapeHtml(uname)}</span>
-            <span class="sticker-badge">${Number(s.stickers) || 0} / ${goalCount}개</span>
-            <span class="owned-reward-badge">상품 보유 ${ownedCount}개</span>
-          </div>
-        </div>
-        <div class="student-controls-group">
-          <button
-            type="button"
-            class="btn-sticker-change ${isStickerOpen ? 'is-open' : ''}"
-            onclick="toggleStickerDrawer('${escapeJs(uname)}')"
-          >스티커 변경</button>
-          <button
-            type="button"
-            class="btn-reward-toggle ${isRewardModalOpen ? 'is-open' : ''}"
-            onclick="openStudentRewardPopup('${escapeJs(uname)}')"
-          >상품</button>
-          <button
-            type="button"
-            class="btn-history-clock"
-            aria-label="${escapeHtml(displayName)} 스티커 히스토리 팝업 보기"
-            title="스티커 부여/회수 히스토리 팝업"
-            onclick="openStudentHistoryPopup('${escapeJs(uname)}')"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <polyline points="12 7 12 12 15.5 14" />
-            </svg>
-          </button>
-        </div>
-      </div>
-      ${stickerDrawerHtml}
-    `;
-
-    const wheelBox = row.querySelector('.delta-wheel-box');
-    if (wheelBox) {
-      wheelBox.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        const dir = e.deltaY < 0 ? 1 : -1;
-        stepDraftDelta(uname, dir);
-      }, { passive: false });
-    }
-
-    approvedList.appendChild(row);
-  });
-}
-
-function renderAll() {
-  if (pendingCount) pendingCount.textContent = `${pendingStudents.length}명`;
-  if (pendingDetailCount) pendingDetailCount.textContent = `${pendingStudents.length}명`;
-  if (approvedCount) approvedCount.textContent = `${approvedStudents.length}명`;
-
-  renderPendingList();
-  renderApprovedList();
-  renderDangerStudentList();
-}
-
-function renderDangerStudentList() {
-  if (!dangerStudentList) return;
-  const combined = [...pendingStudents, ...approvedStudents];
-  dangerStudentList.innerHTML = '';
-
-  if (combined.length === 0) {
-    dangerStudentList.innerHTML = '<p class="empty-msg">삭제할 학생 계정이 없습니다.</p>';
-    return;
-  }
-
-  combined.forEach(s => {
-    const displayName = String(s.name || s.username || '');
-    const row = document.createElement('div');
-    row.className = 'item-row danger-row';
-    row.innerHTML = `
-      <div class="item-meta">
-        <div class="item-title-line">
-          <span class="item-name">${escapeHtml(displayName)}</span>
-          <span class="item-id">@${escapeHtml(s.username)}</span>
-          <span class="sticker-badge">스티커 ${Number(s.stickers) || 0}개</span>
-        </div>
-      </div>
-      <div class="action-group">
-        <button type="button" class="btn-danger-item" onclick="removeStudent('${escapeJs(s.username)}', '${escapeJs(displayName)}')">학생 삭제</button>
-      </div>
-    `;
-    dangerStudentList.appendChild(row);
-  });
-}
-
-window.decideApproval = async function(username, decision, studentName = '') {
-  const labelName = studentName || `@${username}`;
+window.decideApproval = async function(username, displayName, decision) {
   const isApprove = decision === 'APPROVE';
+  const actionLabel = isApprove ? '승인' : '거절';
+  const labelName = displayName || `@${username}`;
+  if (!confirm(`${labelName} 학생 계정을 ${actionLabel}할까요?`)) return;
+
   await runBackgroundTask({
-    pendingText: `${labelName} ${isApprove ? '승인 중...' : '거절 중...'}`,
-    doneText: `${labelName} ${isApprove ? '승인 완료!' : '거절 완료!'}`,
-    failText: `${labelName} 처리에 실패했습니다.`,
+    pendingText: `${labelName} ${actionLabel} 중...`,
+    doneText: `${labelName} ${actionLabel} 완료!`,
+    failText: `${labelName} ${actionLabel}에 실패했습니다.`,
     requestPayload: {
       action: 'setStudentApproval',
       username,
@@ -2689,39 +2811,344 @@ window.decideApproval = async function(username, decision, studentName = '') {
   });
 };
 
-window.toggleStudentRewardStatus = async function(username, name, milestone, targetStatus) {
-  const labelName = name || `@${username}`;
-  const actionLabel = targetStatus === 'USED' ? '사용 처리' : '미사용 변경';
-  if (!confirm(`'${labelName}' 학생의 ${milestone}개 상품을 ${actionLabel}할까요?`)) return;
+function renderApprovedList() {
+  if (approvedCount) approvedCount.textContent = `${approvedStudents.length}명`;
+  if (!approvedList) return;
+  approvedList.innerHTML = '';
+
+  if (approvedStudents.length === 0) {
+    approvedList.innerHTML = '<p class="empty-msg">승인된 학생이 아직 없습니다.</p>';
+    return;
+  }
+
+  const filtered = getFilteredApprovedStudents();
+  if (filtered.length === 0) {
+    approvedList.innerHTML = `<p class="empty-msg">'${escapeHtml(approvedSearchQuery.trim())}'에 해당하는 승인 학생이 없습니다.</p>`;
+    return;
+  }
+
+  const reasons = getReasonOptions();
+
+  filtered.forEach(s => {
+    const uname = String(s.username);
+    const displayName = String(s.name || uname);
+    const achieved = Array.isArray(s.achievedRewards) ? s.achievedRewards : [];
+    const ownedCount = getOwnedRewardCount(s);
+    const isBatchChecked = isBatchStickerOpen && selectedBatchUsernames.has(uname);
+    const isDrawerOpen = !isBatchStickerOpen && openStickerDrawerUsername === uname;
+    const draft = getStickerDraft(uname);
+    const isCustomReason = draft.reason === CUSTOM_REASON_OPTION;
+    const deltaText = draft.delta > 0 ? `+${draft.delta}` : `${draft.delta}`;
+
+    const row = document.createElement('div');
+    row.className = `item-row student-manage-row${isBatchChecked ? ' is-checked' : ''}`;
+    row.dataset.username = uname;
+
+    row.innerHTML = `
+      <div class="student-main-top">
+        <div class="student-name-group">
+          ${isBatchStickerOpen ? `
+            <input
+              type="checkbox"
+              class="pending-checkbox"
+              ${isBatchChecked ? 'checked' : ''}
+              ${isBatchStickerRunning ? 'disabled' : ''}
+              aria-label="${escapeHtml(displayName)} 일괄 수정 선택"
+              onchange="toggleBatchStudentSelect('${escapeJs(uname)}', this.checked)"
+            />
+          ` : ''}
+          <div class="item-meta">
+            <div class="item-title-line">
+              <span class="item-name ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">${escapeHtml(displayName)}</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </span>
+              <span class="sticker-badge">${Number(s.stickers)}개</span>
+              <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
+            </div>
+            <span class="item-sub ui-marquee-wrap" data-marquee="true">
+              <span class="ui-marquee-track">
+                <span class="ui-marquee-text">@${escapeHtml(uname)} · 최근 변동: ${escapeHtml(s.updatedAt || '-')}</span>
+                <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+              </span>
+            </span>
+          </div>
+        </div>
+
+        <div class="student-controls-group">
+          <button
+            type="button"
+            class="btn-sticker-change ${isDrawerOpen ? 'is-open' : ''}"
+            ${isBatchStickerRunning ? 'disabled' : ''}
+            onclick="toggleStickerDrawer('${escapeJs(uname)}')"
+          >스티커 변경</button>
+          <button
+            type="button"
+            class="btn-reward-toggle"
+            ${isBatchStickerRunning ? 'disabled' : ''}
+            onclick="openRewardModal('${escapeJs(uname)}')"
+          >상품 (보유 ${ownedCount} / 전체 ${achieved.length})</button>
+          <button
+            type="button"
+            class="btn-history-clock"
+            ${isBatchStickerRunning ? 'disabled' : ''}
+            onclick="openHistoryModal('${escapeJs(uname)}')"
+            aria-label="${escapeHtml(displayName)} 스티커 히스토리 보기"
+            title="스티커 부여/회수 히스토리"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <polyline points="12 7 12 12 15.5 14" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      ${isDrawerOpen ? `
+        <div class="sticker-adjust-drawer" role="region" aria-label="${escapeHtml(displayName)} 스티커 변경">
+          <div class="sticker-drawer-grid">
+            <div class="sticker-field-group">
+              <label class="sticker-field-label" for="reasonSelect-${escapeHtml(uname)}">스티커 사유</label>
+              <select
+                id="reasonSelect-${escapeHtml(uname)}"
+                onchange="onStudentReasonChange('${escapeJs(uname)}', this.value)"
+              >
+                ${reasons.map(rText => `
+                  <option value="${escapeHtml(rText)}" ${draft.reason === rText ? 'selected' : ''}>${escapeHtml(rText)}</option>
+                `).join('')}
+              </select>
+              <input
+                type="text"
+                id="customReasonInput-${escapeHtml(uname)}"
+                class="custom-reason-input ${isCustomReason ? '' : 'hidden'}"
+                value="${escapeHtml(draft.customReason)}"
+                placeholder="기타 사유를 자유롭게 입력하세요"
+                oninput="onStudentCustomReasonInput('${escapeJs(uname)}', this.value)"
+              />
+            </div>
+
+            <div class="sticker-field-group">
+              <span class="sticker-field-label">스티커 부여/회수</span>
+              <div class="delta-wheel-box" data-delta-student="${escapeHtml(uname)}">
+                <button
+                  type="button"
+                  class="delta-wheel-btn"
+                  aria-label="스티커 수량 감소"
+                  onclick="stepStudentDraftDelta('${escapeJs(uname)}', -1)"
+                >−</button>
+                <div class="delta-wheel-center" title="마우스 드래그 또는 휠로 조절하세요 (0 제외)">
+                  <span class="delta-wheel-val ${draft.delta > 0 ? 'is-plus' : 'is-minus'}">${deltaText}</span>
+                  <span class="delta-wheel-hint">드래그·휠 ↑↓ · 0 제외</span>
+                </div>
+                <button
+                  type="button"
+                  class="delta-wheel-btn"
+                  aria-label="스티커 수량 증가"
+                  onclick="stepStudentDraftDelta('${escapeJs(uname)}', 1)"
+                >+</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sticker-drawer-actions">
+            <button
+              type="button"
+              class="btn-primary btn-sm"
+              onclick="applyDraftStickerChange('${escapeJs(uname)}', '${escapeJs(displayName)}')"
+            >해당 스티커로 반영하기 (${deltaText})</button>
+          </div>
+        </div>
+      ` : ''}
+    `;
+
+    approvedList.appendChild(row);
+  });
+
+  approvedList.querySelectorAll('.delta-wheel-box[data-delta-student]').forEach(boxEl => {
+    const uKey = boxEl.getAttribute('data-delta-student');
+    if (!uKey) return;
+
+    boxEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const dir = e.deltaY < 0 ? 1 : -1;
+      window.stepStudentDraftDelta(uKey, dir);
+    }, { passive: false });
+
+    attachDragDeltaControl(
+      boxEl,
+      () => getStickerDraft(uKey).delta,
+      (nextVal) => {
+        const d = getStickerDraft(uKey);
+        d.delta = nextVal;
+        renderApprovedList();
+      }
+    );
+  });
+
+  requestAnimationFrame(updateAllUiMarquees);
+}
+
+window.toggleStickerDrawer = function(username) {
+  if (isBatchStickerOpen || isBatchStickerRunning) return;
+  const key = String(username || '');
+  if (!key) return;
+  if (openStickerDrawerUsername === key) {
+    openStickerDrawerUsername = null;
+  } else {
+    getStickerDraft(key);
+    openStickerDrawerUsername = key;
+  }
+  renderApprovedList();
+};
+
+window.onStudentReasonChange = function(username, selectedReason) {
+  const draft = getStickerDraft(username);
+  draft.reason = String(selectedReason || '');
+  if (draft.reason !== CUSTOM_REASON_OPTION) {
+    const matchedTip = stickerTips.find(t => !t.isDeleted && t.text === draft.reason);
+    if (matchedTip) {
+      const parsed = parseInt(String(matchedTip.delta), 10);
+      if (Number.isFinite(parsed) && parsed !== 0) {
+        draft.delta = normalizeNonZeroDelta(parsed, draft.delta);
+      }
+    }
+  }
+  renderApprovedList();
+  if (draft.reason === CUSTOM_REASON_OPTION) {
+    requestAnimationFrame(() => {
+      const inputEl = document.getElementById(`customReasonInput-${username}`);
+      if (inputEl) inputEl.focus();
+    });
+  }
+};
+
+window.onStudentCustomReasonInput = function(username, value) {
+  const draft = getStickerDraft(username);
+  draft.customReason = String(value || '');
+};
+
+window.stepStudentDraftDelta = function(username, direction) {
+  const draft = getStickerDraft(username);
+  draft.delta = stepNonZeroDelta(draft.delta, direction);
+  renderApprovedList();
+};
+
+window.applyDraftStickerChange = async function(username, displayName) {
+  const draft = getStickerDraft(username);
+  const delta = normalizeNonZeroDelta(draft.delta, 1);
+  const trimmedCustom = String(draft.customReason || '').trim();
+  const reason = draft.reason === CUSTOM_REASON_OPTION
+    ? (trimmedCustom || '기타')
+    : (String(draft.reason || '').trim() || getReasonOptions()[0] || '참 잘했어요');
+
+  const labelName = displayName || `@${username}`;
+  const deltaText = delta > 0 ? `+${delta}` : `${delta}`;
 
   await runBackgroundTask({
-    pendingText: `${labelName} ${milestone}개 상품 ${actionLabel} 중...`,
-    doneText: `${labelName} ${milestone}개 상품 ${actionLabel} 완료!`,
-    failText: '상품 상태 변경에 실패했습니다.',
+    pendingText: `${labelName} 학생 스티커(${deltaText}) 반영 중...`,
+    doneText: `${labelName} 스티커(${deltaText}) 반영 완료!`,
+    failText: '스티커 반영에 실패했습니다.',
     requestPayload: {
-      action: 'adminSetRewardStatus',
+      action: 'updateSticker',
       username,
-      milestone,
-      rewardStatus: targetStatus
+      delta,
+      reason
+    },
+    onSuccess: () => {
+      const normKey = String(username || '').trim().toLowerCase();
+      const prev = localHistoryByStudent.get(normKey) || [];
+      prev.unshift({
+        delta,
+        reason,
+        time: formatNowKorean()
+      });
+      localHistoryByStudent.set(normKey, prev);
     }
   });
 };
 
-window.removeStudent = function(username, name) {
+window.toggleStudentRewardStatus = async function(username, displayName, milestone, nextStatus) {
+  const ms = Number(milestone);
+  if (!username || !ms) return;
+
+  const isMarkingUsed = String(nextStatus).toUpperCase() === 'USED';
+  const actionLabel = isMarkingUsed ? '사용 처리' : '미사용으로 변경';
+  const labelName = displayName || `@${username}`;
+  if (!confirm(`${labelName} 학생의 ${ms}개 달성 상품을 ${actionLabel}할까요?`)) return;
+
+  await runBackgroundTask({
+    pendingText: `${labelName} ${ms}개 상품 ${actionLabel} 중...`,
+    doneText: `${labelName} ${ms}개 상품 ${actionLabel} 완료!`,
+    failText: '상품 상태 변경에 실패했습니다.',
+    requestPayload: {
+      action: 'adminSetRewardStatus',
+      username,
+      milestone: ms,
+      rewardStatus: isMarkingUsed ? 'USED' : 'OWNED'
+    }
+  });
+};
+
+function renderDangerList() {
+  if (!dangerStudentList) return;
+  dangerStudentList.innerHTML = '';
+
+  const allStudents = [...pendingStudents, ...approvedStudents];
+  if (allStudents.length === 0) {
+    dangerStudentList.innerHTML = '<p class="empty-msg">삭제할 학생이 없습니다.</p>';
+    if (deleteAllStudentsBtn) deleteAllStudentsBtn.disabled = true;
+    return;
+  }
+
+  if (deleteAllStudentsBtn) deleteAllStudentsBtn.disabled = false;
+
+  allStudents.forEach(s => {
+    const statusBadge = s.status === 'APPROVED' ? `${Number(s.stickers)}개` : '승인대기';
+    const row = document.createElement('div');
+    row.className = 'item-row danger-row';
+    row.innerHTML = `
+      <div class="item-meta">
+        <div class="item-title-line">
+          <span class="item-name ui-marquee-wrap" data-marquee="true">
+            <span class="ui-marquee-track">
+              <span class="ui-marquee-text">${escapeHtml(s.name)}</span>
+              <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            </span>
+          </span>
+          <span class="sticker-badge">${statusBadge}</span>
+        </div>
+        <span class="item-sub ui-marquee-wrap" data-marquee="true">
+          <span class="ui-marquee-track">
+            <span class="ui-marquee-text">@${escapeHtml(s.username)}</span>
+            <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+          </span>
+        </span>
+      </div>
+      <div class="action-group">
+        <button type="button" class="btn-danger-item" onclick="confirmDeleteSingleStudent('${escapeJs(s.username)}', '${escapeJs(s.name)}')">학생 삭제</button>
+      </div>
+    `;
+    dangerStudentList.appendChild(row);
+  });
+
+  requestAnimationFrame(updateAllUiMarquees);
+}
+
+window.confirmDeleteSingleStudent = function(username, displayName) {
   openDangerPasswordModal({
     type: 'single',
-    username: String(username || ''),
-    name: String(name || '')
+    username,
+    name: displayName
   });
 };
 
 if (deleteAllStudentsBtn) {
   deleteAllStudentsBtn.addEventListener('click', () => {
     const totalCount = pendingStudents.length + approvedStudents.length;
-    if (totalCount === 0) {
-      alert('삭제할 학생이 없습니다.');
-      return;
-    }
+    if (totalCount === 0) return;
+
     openDangerPasswordModal({
       type: 'all',
       totalCount
@@ -2729,44 +3156,41 @@ if (deleteAllStudentsBtn) {
   });
 }
 
-function showToast(msg, autoHideMs = TOAST_DURATION_MS) {
+function showToast(msg, durationMs = TOAST_DURATION_MS) {
   if (!toast) return;
   toast.textContent = msg;
   toast.classList.remove('hidden');
-
-  toast.style.animation = 'none';
-  void toast.offsetWidth;
-  toast.style.animation = 'toastSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards';
-
-  clearTimeout(toast._timer);
-  const duration = autoHideMs > 0 ? autoHideMs : TOAST_DURATION_MS;
-  toast._timer = setTimeout(() => {
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => {
     toast.classList.add('hidden');
-  }, duration);
+  }, durationMs);
 }
 
 function escapeHtml(str) {
-  return String(str)
+  return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function escapeJs(str) {
-  return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  return String(str ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'");
 }
 
-(async function restoreSessionOnLoad() {
-  const existingSession = readValidAdminSession();
-  if (!existingSession) return;
-
-  try {
-    await enterDashboardWithPassword(existingSession.password, {
+(async function bootstrapAdminSession() {
+  const savedSession = readValidAdminSession();
+  if (savedSession) {
+    await enterDashboardWithPassword(savedSession.password, {
       isFreshLogin: false,
-      presetExpiresAt: existingSession.expiresAt
+      presetExpiresAt: savedSession.expiresAt
     });
-  } finally {
     hideLoadingScreen();
+  } else {
+    updateSessionCountdownDisplay();
+    requestAnimationFrame(updateAllUiMarquees);
   }
 })();
