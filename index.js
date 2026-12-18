@@ -184,9 +184,8 @@ function normalizeStickerTipsList(rawTips) {
   styleEl.textContent = `
     .ten-grid .sticker-slot.milestone-end,
     .ten-grid .sticker-slot.milestone-end.stamped {
-      background: linear-gradient(145deg, #ffeaf2 0%, #ffd8e8 100%) !important;
-      background-color: #ffe2ee !important;
-      border-color: rgba(244, 143, 177, 0.55) !important;
+      border: 2.5px solid #F4729B !important;
+      border-style: solid !important;
     }
   `;
   document.head.appendChild(styleEl);
@@ -2266,6 +2265,13 @@ loginForm.addEventListener('submit', async (e) => {
     });
 
     if (data.status === 'success') {
+      const loginCount = Math.max(0, Number(data.student && data.student.stickers) || 0);
+      const unshownRewardsForLogin = findUnshownAchievedRewards(
+        loginCount,
+        data.rewards || {},
+        data.rewardClaims || {}
+      );
+
       loginForm.reset();
       enforceNoAutocompleteOnAuthInputs();
       dismissMobileKeyboard('login');
@@ -2273,7 +2279,8 @@ loginForm.addEventListener('submit', async (e) => {
         enterBoardView({ username, password }, data, {
           showWelcomeToast: true,
           animateSlideUp: true,
-          isFreshLogin: true
+          isFreshLogin: true,
+          pendingUnlockRewards: unshownRewardsForLogin
         });
       });
     } else {
@@ -2548,9 +2555,8 @@ function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
 
       slot.className = `sticker-slot ${isStamped ? 'stamped' : ''} ${isMilestoneEnd ? 'milestone-end' : ''} ${popClass}`;
       if (isMilestoneEnd) {
-        slot.style.background = 'linear-gradient(145deg, #ffeaf2 0%, #ffd8e8 100%)';
-        slot.style.backgroundColor = '#ffe2ee';
-        slot.style.borderColor = 'rgba(244, 143, 177, 0.55)';
+        slot.style.border = '2.5px solid #F4729B';
+        slot.style.borderStyle = 'solid';
       }
       if (isStamped) {
         slot.appendChild(createStickerImage('스티커', '★', num));
