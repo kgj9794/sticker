@@ -298,6 +298,59 @@ input:focus {
   animation: registerSuctionToBtn 0.32s cubic-bezier(0.45, 0, 0.85, 0.45) forwards;
 }
 
+/* DEBUG 모드 오버레이 */
+.devtools-debug-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background: rgba(24, 14, 18, 0.94);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  touch-action: none;
+}
+
+.devtools-debug-card {
+  width: 100%;
+  max-width: 390px;
+  background: var(--white);
+  border: 3px solid var(--outline-brown);
+  border-radius: 26px;
+  padding: 24px 20px;
+  box-shadow: 0 7px 0 var(--pink-deep);
+  text-align: center;
+}
+
+.devtools-debug-badge {
+  display: inline-block;
+  background: #FFE1E6;
+  color: #B42318;
+  border: 2px solid #B42318;
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-family: 'Jua', sans-serif;
+  font-size: 0.85rem;
+  letter-spacing: 0.05em;
+  margin-bottom: 10px;
+}
+
+.devtools-debug-title {
+  font-size: 1.5rem;
+  color: var(--outline-brown);
+  margin-bottom: 8px;
+}
+
+.devtools-debug-desc {
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--text-main);
+  font-weight: 700;
+  margin-bottom: 18px;
+  word-break: keep-all;
+}
+
 /* 로그인 중 / 새로고침 시 원형 로딩 오버레이 */
 .action-loading-overlay {
   position: fixed;
