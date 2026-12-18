@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#FFB7C5" />
   <title>마이멜로디 칭찬 스티커 - 관리자</title>
   <link rel="icon" type="image/png" href="favicon.png" />
-  <link rel="shortcut icon" type="image/png" href="favicon.png" />
+  <link rel="shortcut" type="image/png" href="favicon.png" />
   <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -17,7 +17,7 @@
   <section id="loginSection" class="login-wrap">
     <div class="login-card">
       <img src="main.gif" alt="마이멜로디" class="login-char" onerror="this.style.display='none'" />
-      <span class="ribbon-badge">MY MELODY · TEACHER</span>
+      <span class="ribbon-badge">Suah · TEACHER</span>
       <h1>선생님 관리 페이지</h1>
       <p>학생 관리, 스티커(상품/TIP) 설정 및 초기화 기능을 운영합니다.</p>
       <form id="loginForm">
@@ -37,11 +37,11 @@
     </div>
   </div>
 
-  <!-- 1분 무동작 화면 보호기 -->
+  <!-- 1분 무동작 화면 보호기 (1분 스르륵 전환 + sleep.gif) -->
   <div id="screensaverOverlay" class="screensaver-overlay hidden" role="dialog" aria-modal="true" aria-label="화면 보호기">
     <div class="screensaver-inner">
       <div class="screensaver-gif-wrap">
-        <img src="wait.gif" alt="대기 화면" class="screensaver-gif" onerror="this.style.display='none'" />
+        <img src="sleep.gif" alt="대기 화면" class="screensaver-gif" onerror="this.style.display='none'" />
       </div>
       <p class="screensaver-text">화면 보호기에 진입하였습니다.<br /><br />마우스를 움직여 화면보호기를 해제하세요.</p>
     </div>
@@ -56,7 +56,12 @@
         <div class="header-left">
           <img src="main.gif" alt="메인 애니메이션" class="header-main-gif" onerror="this.style.display='none'" />
           <div class="header-title-group">
-            <h1>칭찬 스티커 관리자</h1>
+            <h1 class="ui-marquee-wrap" data-marquee="true">
+              <span class="ui-marquee-track">
+                <span class="ui-marquee-text">칭찬 스티커 관리자</span>
+                <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+              </span>
+            </h1>
             <span id="sessionCountdownText" class="session-note">60분 0초 뒤 로그아웃 됩니다.</span>
           </div>
         </div>
@@ -91,8 +96,18 @@
         <div class="menubar-hero">
           <div class="menubar-heading">
             <span class="mini-ribbon">MAIN MENU</span>
-            <h2>관리할 카테고리를 선택하세요</h2>
-            <p>원하는 메뉴를 선택하면 해당 관리 화면으로 바로 이동합니다.</p>
+            <h2 class="ui-marquee-wrap" data-marquee="true">
+              <span class="ui-marquee-track">
+                <span class="ui-marquee-text">관리할 카테고리를 선택하세요</span>
+                <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+              </span>
+            </h2>
+            <p class="ui-marquee-wrap" data-marquee="true">
+              <span class="ui-marquee-track">
+                <span class="ui-marquee-text">원하는 메뉴를 선택하면 해당 관리 화면으로 바로 이동합니다.</span>
+                <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+              </span>
+            </p>
           </div>
           <div class="hub-summary-strip" aria-label="현재 요약 현황">
             <div class="summary-chip">
@@ -118,8 +133,18 @@
           <button type="button" class="hub-card menu-item" data-category="students">
             <span class="hub-step menu-num">01</span>
             <span class="menu-text-group">
-              <strong class="hub-title menu-label">학생 관련</strong>
-              <span class="hub-desc menu-sub">승인 대기·스티커 증감·상품 사용/미사용</span>
+              <strong class="hub-title menu-label ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">학생 관련</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </strong>
+              <span class="hub-desc menu-sub ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">승인 대기·스티커 증감·상품 사용/미사용</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </span>
             </span>
             <span class="menu-arrow" aria-hidden="true">›</span>
           </button>
@@ -127,8 +152,18 @@
           <button type="button" class="hub-card menu-item" data-category="stickers">
             <span class="hub-step menu-num">02</span>
             <span class="menu-text-group">
-              <strong class="hub-title menu-label">스티커 관련</strong>
-              <span class="hub-desc menu-sub">목표·보상 상품 및 스티커 TIP! 관리</span>
+              <strong class="hub-title menu-label ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">스티커 관련</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </strong>
+              <span class="hub-desc menu-sub ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">목표·보상 상품 및 스티커 TIP! 관리</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </span>
             </span>
             <span class="menu-arrow" aria-hidden="true">›</span>
           </button>
@@ -136,8 +171,18 @@
           <button type="button" class="hub-card hub-card-danger menu-item menu-item-danger" data-category="danger">
             <span class="hub-step hub-step-danger menu-num">03</span>
             <span class="menu-text-group">
-              <strong class="hub-title hub-title-danger menu-label">Danger Zone</strong>
-              <span class="hub-desc menu-sub">개별 및 전체 학생·상품 삭제</span>
+              <strong class="hub-title hub-title-danger menu-label ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">Danger Zone</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </strong>
+              <span class="hub-desc menu-sub ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">개별 및 전체 학생·상품 삭제</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </span>
             </span>
             <span class="menu-arrow" aria-hidden="true">›</span>
           </button>
@@ -165,8 +210,18 @@
             <div class="category-header">
               <span class="category-step">01</span>
               <div>
-                <h2 class="category-title">학생 관련</h2>
-                <p class="category-desc">계정 승인 대기 화면 진입, 스티커 부여/회수, 히스토리 조회 및 상품 사용 관리를 진행합니다.</p>
+                <h2 class="category-title ui-marquee-wrap" data-marquee="true">
+                  <span class="ui-marquee-track">
+                    <span class="ui-marquee-text">학생 관련</span>
+                    <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </h2>
+                <p class="category-desc ui-marquee-wrap" data-marquee="true">
+                  <span class="ui-marquee-track">
+                    <span class="ui-marquee-text">계정 승인 대기 화면 진입, 스티커 부여/회수, 히스토리 조회 및 상품 사용 관리를 진행합니다.</span>
+                    <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </p>
               </div>
             </div>
           </div>
@@ -176,7 +231,12 @@
               <button type="button" id="pendingEntryCardBtn" class="pending-entry-card" aria-label="계정 승인 대기 화면 열기">
                 <span class="pending-entry-label">계정 승인 대기</span>
                 <span id="pendingCount" class="pending-entry-count">0명</span>
-                <span class="pending-entry-sub">터치하여 승인 관리 화면으로 이동 ›</span>
+                <span class="pending-entry-sub ui-marquee-wrap" data-marquee="true">
+                  <span class="ui-marquee-track">
+                    <span class="ui-marquee-text">터치하여 승인 관리 화면으로 이동 ›</span>
+                    <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </span>
               </button>
             </div>
 
@@ -184,7 +244,12 @@
               <div class="student-toolbar">
                 <div>
                   <h3>승인된 학생 목록 <span id="approvedCount" class="count-pill">0명</span></h3>
-                  <p class="helper-text">이름 또는 아이디로 조회하고, 스티커 변경, 상품 팝업, 히스토리 팝업을 이용하세요.</p>
+                  <p class="helper-text ui-marquee-wrap" data-marquee="true">
+                    <span class="ui-marquee-track">
+                      <span class="ui-marquee-text">이름 또는 아이디로 조회하고, 스티커 변경, 상품 팝업, 히스토리 팝업을 이용하세요.</span>
+                      <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                    </span>
+                  </p>
                 </div>
                 <div class="student-search-box">
                   <input
@@ -196,8 +261,9 @@
                 </div>
                 <div class="batch-sticker-trigger-wrap">
                   <button type="button" id="toggleBatchStickerBtn" class="btn-ribbon btn-sm batch-sticker-toggle-btn">
-                    학생 스티커 일괄 수정
+                    학생 스티커 일괄 수정 모드 OFF
                   </button>
+                  <button type="button" id="batchSelectAllBtn" class="btn-outline btn-sm hidden">전체 선택</button>
                 </div>
               </div>
 
@@ -205,11 +271,12 @@
                 <div class="batch-panel-top">
                   <div>
                     <strong class="batch-panel-title">학생 스티커 일괄 수정</strong>
-                    <p id="batchSelectedSummary" class="batch-panel-sub">선택된 학생 0명 · 같은 사유와 같은 수량으로 일괄 반영됩니다.</p>
-                  </div>
-                  <div class="batch-select-btns">
-                    <button type="button" id="batchSelectAllBtn" class="btn-outline btn-sm">전체 선택</button>
-                    <button type="button" id="batchClearSelectBtn" class="btn-outline btn-sm">선택 해제</button>
+                    <p id="batchSelectedSummary" class="batch-panel-sub ui-marquee-wrap" data-marquee="true">
+                      <span class="ui-marquee-track">
+                        <span class="ui-marquee-text">선택된 학생 0명 · 같은 사유와 같은 수량으로 일괄 반영됩니다.</span>
+                        <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                      </span>
+                    </p>
                   </div>
                 </div>
 
@@ -217,14 +284,20 @@
                   <div class="sticker-field-group">
                     <label class="sticker-field-label" for="batchReasonSelect">공통 스티커 사유</label>
                     <select id="batchReasonSelect"></select>
+                    <input
+                      type="text"
+                      id="batchCustomReasonInput"
+                      class="custom-reason-input hidden"
+                      placeholder="기타 사유를 자유롭게 입력하세요"
+                    />
                   </div>
                   <div class="sticker-field-group">
-                    <span class="sticker-field-label">공통 부여 / 회수 수량 (0 제외 · 휠 조절 가능)</span>
+                    <span class="sticker-field-label">스티커 부여/회수</span>
                     <div id="batchDeltaWheelBox" class="delta-wheel-box">
                       <button type="button" id="batchDeltaMinusBtn" class="delta-wheel-btn" aria-label="일괄 스티커 수량 감소">−</button>
-                      <div class="delta-wheel-center" title="마우스 휠을 위/아래로 움직여 조절하세요">
+                      <div class="delta-wheel-center" title="마우스 드래그 또는 휠로 조절하세요 (0 제외)">
                         <span id="batchDeltaValueText" class="delta-wheel-val is-plus">+1</span>
-                        <span class="delta-wheel-hint">휠 ↑↓ · 0 제외</span>
+                        <span class="delta-wheel-hint">드래그·휠 ↑↓ · 0 제외</span>
                       </div>
                       <button type="button" id="batchDeltaPlusBtn" class="delta-wheel-btn" aria-label="일괄 스티커 수량 증가">+</button>
                     </div>
@@ -232,8 +305,7 @@
                 </div>
 
                 <div class="sticker-drawer-actions">
-                  <button type="button" id="cancelBatchStickerBtn" class="btn-outline btn-sm">닫기</button>
-                  <button type="button" id="applyBatchStickerBtn" class="btn-primary btn-sm">선택 학생 일괄 반영 (+1)</button>
+                  <button type="button" id="applyBatchStickerBtn" class="btn-primary btn-sm hidden">일괄로 해당 스티커로 반영하기 (+1)</button>
                 </div>
               </div>
 
@@ -247,8 +319,18 @@
           <div class="category-header-row">
             <div class="category-header">
               <div>
-                <h2 class="category-title">계정 승인 대기 관리</h2>
-                <p class="category-desc">대기 중인 학생 계정을 조회하고 개별 또는 선택 일괄 승인·거절합니다.</p>
+                <h2 class="category-title ui-marquee-wrap" data-marquee="true">
+                  <span class="ui-marquee-track">
+                    <span class="ui-marquee-text">계정 승인 대기 관리</span>
+                    <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </h2>
+                <p class="category-desc ui-marquee-wrap" data-marquee="true">
+                  <span class="ui-marquee-track">
+                    <span class="ui-marquee-text">대기 중인 학생 계정을 조회하고 개별 또는 선택 일괄 승인·거절합니다.</span>
+                    <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </p>
               </div>
             </div>
           </div>
@@ -269,9 +351,9 @@
               </div>
               <div class="pending-select-actions">
                 <div class="pending-select-buttons">
-                  <button type="button" id="selectAllPendingBtn" class="btn-outline btn-sm hidden">모두 선택</button>
-                  <button type="button" id="approveSelectedPendingBtn" class="btn-action btn-approve btn-sm hidden">선택 학생 승인</button>
-                  <button type="button" id="rejectSelectedPendingBtn" class="btn-action btn-reject btn-sm hidden">선택 학생 거절</button>
+                  <button type="button" id="selectAllPendingBtn" class="btn-outline btn-sm hidden">전체 선택</button>
+                  <button type="button" id="approveSelectedPendingBtn" class="btn-action btn-approve btn-sm hidden">선택 항목 승인하기</button>
+                  <button type="button" id="rejectSelectedPendingBtn" class="btn-action btn-reject btn-sm hidden">선택 항목 거절하기</button>
                 </div>
                 <span id="pendingSelectedCount" class="pending-selected-badge hidden">선택 0명</span>
               </div>
@@ -287,8 +369,18 @@
             <div class="category-header">
               <span class="category-step">02</span>
               <div>
-                <h2 class="category-title">스티커 관련</h2>
-                <p class="category-desc">목표 스티커 개수, 마일스톤별 보상 상품 및 스티커 TIP! 기준을 함께 관리합니다.</p>
+                <h2 class="category-title ui-marquee-wrap" data-marquee="true">
+                  <span class="ui-marquee-track">
+                    <span class="ui-marquee-text">스티커 관련</span>
+                    <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </h2>
+                <p class="category-desc ui-marquee-wrap" data-marquee="true">
+                  <span class="ui-marquee-track">
+                    <span class="ui-marquee-text">목표 스티커 개수, 마일스톤별 보상 상품 및 스티커 TIP! 기준을 함께 관리합니다.</span>
+                    <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </p>
               </div>
             </div>
           </div>
@@ -297,7 +389,12 @@
             <div class="sticker-sub-stack">
               <div class="panel-card">
                 <h3>목표 스티커 개수 설정</h3>
-                <p class="helper-text">10개 단위로 최소 10개부터 최대 100개까지 선택하면 바로 저장됩니다.</p>
+                <p class="helper-text ui-marquee-wrap" data-marquee="true">
+                  <span class="ui-marquee-track">
+                    <span class="ui-marquee-text">10개 단위로 최소 10개부터 최대 100개까지 선택하면 바로 저장됩니다.</span>
+                    <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </p>
                 <form id="goalForm" class="inline-form">
                   <select id="goalInput" aria-label="목표 스티커 개수 선택" required>
                     <option value="10">10개</option>
@@ -316,7 +413,12 @@
 
               <div class="panel-card">
                 <h3>개수별 보상 상품 설정</h3>
-                <p class="helper-text">각 달성 구간에 지급할 상품을 입력하고 저장하세요.</p>
+                <p class="helper-text ui-marquee-wrap" data-marquee="true">
+                  <span class="ui-marquee-track">
+                    <span class="ui-marquee-text">각 달성 구간에 지급할 상품을 입력하고 저장하세요.</span>
+                    <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </p>
                 <form id="rewardsForm" class="rewards-form">
                   <div id="rewardInputsContainer" class="reward-inputs-list"></div>
                   <button type="submit" class="btn-primary">상품 설정 저장</button>
@@ -327,17 +429,29 @@
             <div class="panel-card">
               <div class="card-top-bar">
                 <h3>스티커 TIP! 관리 <span id="tipsCount" class="count-pill">0</span></h3>
-                <button type="button" id="saveTipsBtn" class="btn-primary btn-sm">TIP 변경사항 저장</button>
               </div>
-              <p class="helper-text">학생 화면에 안내되는 스티커 획득·회수 기준 항목을 추가, 수정, 삭제합니다.</p>
+              <p class="helper-text ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">학생 화면에 안내되는 스티커 획득·회수 기준 항목을 추가, 수정, 삭제합니다. (수치는 - / + 버튼으로 조절 · 0 제외)</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </p>
 
               <form id="addTipForm" class="tip-add-form">
                 <input type="text" id="newTipText" placeholder="새 TIP 내용 입력 (예: 발표 참여도가 높을 때)" required />
-                <input type="text" id="newTipDelta" class="delta-input" placeholder="+1 또는 -1" value="+1" required />
+                <div class="tip-stepper-group" aria-label="새 TIP 스티커 수치 조절">
+                  <button type="button" id="newTipMinusBtn" class="tip-step-btn" aria-label="새 TIP 수치 감소">−</button>
+                  <input type="text" id="newTipDelta" class="delta-input" placeholder="+1 또는 -1" value="+1" title="0 제외" required />
+                  <button type="button" id="newTipPlusBtn" class="tip-step-btn" aria-label="새 TIP 수치 증가">+</button>
+                </div>
                 <button type="submit" class="btn-ribbon">추가</button>
               </form>
 
               <div id="tipsList" class="card-list"></div>
+
+              <div class="tips-save-footer">
+                <button type="button" id="saveTipsBtn" class="btn-primary btn-sm">스티커 TIP 저장하기</button>
+              </div>
             </div>
           </div>
         </div>
@@ -348,8 +462,18 @@
             <div class="category-header danger-header">
               <span class="category-step danger-step">03</span>
               <div>
-                <h2 class="category-title danger-title">Danger Zone</h2>
-                <p class="category-desc">삭제된 학생의 스티커, 달성 및 보유 상품, 기록 데이터는 복구할 수 없습니다.</p>
+                <h2 class="category-title danger-title ui-marquee-wrap" data-marquee="true">
+                  <span class="ui-marquee-track">
+                    <span class="ui-marquee-text">Danger Zone</span>
+                    <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </h2>
+                <p class="category-desc ui-marquee-wrap" data-marquee="true">
+                  <span class="ui-marquee-track">
+                    <span class="ui-marquee-text">삭제된 학생의 스티커, 달성 및 보유 상품, 기록 데이터는 복구할 수 없습니다.</span>
+                    <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </p>
               </div>
             </div>
           </div>
@@ -357,13 +481,23 @@
           <div class="grid-16-9-2col">
             <div class="panel-card danger-card">
               <h3>개별 학생 완전 삭제</h3>
-              <p class="helper-text">선택한 학생과 해당 학생의 보유/사용 상품 및 스티커 내역을 삭제합니다.</p>
+              <p class="helper-text ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">선택한 학생과 해당 학생의 보유/사용 상품 및 스티커 내역을 삭제합니다.</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </p>
               <div id="dangerStudentList" class="card-list"></div>
             </div>
 
             <div class="panel-card danger-card">
               <h3>모든 학생 일괄 삭제</h3>
-              <p class="helper-text">등록된 모든 학생 계정과 보유/사용 상품, 스티커 기록을 한 번에 삭제합니다.</p>
+              <p class="helper-text ui-marquee-wrap" data-marquee="true">
+                <span class="ui-marquee-track">
+                  <span class="ui-marquee-text">등록된 모든 학생 계정과 보유/사용 상품, 스티커 기록을 한 번에 삭제합니다.</span>
+                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+                </span>
+              </p>
               <div class="danger-all-box">
                 <p class="danger-warning-text">전체 삭제 실행 시 모든 학생의 스티커와 상품이 즉시 초기화됩니다.</p>
                 <button type="button" id="deleteAllStudentsBtn" class="btn-danger-solid">모든 학생 및 상품 삭제</button>
@@ -381,8 +515,18 @@
       <div class="history-modal-header">
         <div>
           <span class="mini-ribbon">LOGOUT</span>
-          <h3 id="logoutModalTitle">로그아웃 확인</h3>
-          <p class="history-modal-sub">정말 로그아웃 하시겠습니까?</p>
+          <h3 id="logoutModalTitle" class="ui-marquee-wrap" data-marquee="true">
+            <span class="ui-marquee-track">
+              <span class="ui-marquee-text">로그아웃 확인</span>
+              <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            </span>
+          </h3>
+          <p class="history-modal-sub ui-marquee-wrap" data-marquee="true">
+            <span class="ui-marquee-track">
+              <span class="ui-marquee-text">정말 로그아웃 하시겠습니까?</span>
+              <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            </span>
+          </p>
         </div>
         <button type="button" id="closeLogoutModalBtn" class="btn-outline history-modal-close" aria-label="로그아웃 팝업 닫기">✕</button>
       </div>
@@ -402,8 +546,18 @@
       <div class="history-modal-header danger-modal-header">
         <div>
           <span class="mini-ribbon danger-ribbon">DANGER CONFIRM</span>
-          <h3 id="dangerPasswordModalTitle">관리자 비밀번호 확인</h3>
-          <p id="dangerPasswordModalSubtitle" class="history-modal-sub">삭제를 진행하려면 관리자 비밀번호를 한 번 더 입력하세요.</p>
+          <h3 id="dangerPasswordModalTitle" class="ui-marquee-wrap" data-marquee="true">
+            <span class="ui-marquee-track">
+              <span class="ui-marquee-text">관리자 비밀번호 확인</span>
+              <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            </span>
+          </h3>
+          <p id="dangerPasswordModalSubtitle" class="history-modal-sub ui-marquee-wrap" data-marquee="true">
+            <span class="ui-marquee-track">
+              <span class="ui-marquee-text">삭제를 진행하려면 관리자 비밀번호를 한 번 더 입력하세요.</span>
+              <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            </span>
+          </p>
         </div>
         <button type="button" id="closeDangerPasswordModalBtn" class="btn-outline history-modal-close" aria-label="비밀번호 확인 팝업 닫기">✕</button>
       </div>
@@ -430,8 +584,18 @@
       <div class="history-modal-header">
         <div>
           <span class="mini-ribbon">STICKER HISTORY</span>
-          <h3 id="historyModalTitle">스티커 부여 / 회수 히스토리</h3>
-          <p id="historyModalSubtitle" class="history-modal-sub"></p>
+          <h3 id="historyModalTitle" class="ui-marquee-wrap" data-marquee="true">
+            <span class="ui-marquee-track">
+              <span class="ui-marquee-text">스티커 부여 / 회수 히스토리</span>
+              <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            </span>
+          </h3>
+          <p id="historyModalSubtitle" class="history-modal-sub ui-marquee-wrap" data-marquee="true">
+            <span class="ui-marquee-track">
+              <span class="ui-marquee-text"></span>
+              <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            </span>
+          </p>
         </div>
         <button type="button" id="closeHistoryModalBtn" class="btn-outline history-modal-close" aria-label="히스토리 팝업 닫기">✕</button>
       </div>
@@ -445,8 +609,18 @@
       <div class="history-modal-header">
         <div>
           <span class="mini-ribbon">STUDENT REWARDS</span>
-          <h3 id="rewardModalTitle">보유 / 달성 상품 목록</h3>
-          <p id="rewardModalSubtitle" class="history-modal-sub"></p>
+          <h3 id="rewardModalTitle" class="ui-marquee-wrap" data-marquee="true">
+            <span class="ui-marquee-track">
+              <span class="ui-marquee-text">보유 / 달성 상품 목록</span>
+              <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            </span>
+          </h3>
+          <p id="rewardModalSubtitle" class="history-modal-sub ui-marquee-wrap" data-marquee="true">
+            <span class="ui-marquee-track">
+              <span class="ui-marquee-text"></span>
+              <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            </span>
+          </p>
         </div>
         <button type="button" id="closeRewardModalBtn" class="btn-outline history-modal-close" aria-label="상품 팝업 닫기">✕</button>
       </div>
