@@ -146,7 +146,6 @@ const objectUrlByAsset = new Map();
 let mediaDbPromise = null;
 let gifLoopKeeperTimer = null;
 let isDebuggerTrapRunning = false;
-let isDevtoolsScreenBlocked = false;
 
 let currentState = {
   student: { name: '', username: '', stickers: 0, updatedAt: '' },
@@ -157,54 +156,6 @@ let currentState = {
   rewardClaims: {},
   logs: []
 };
-
-function ensureDevtoolsBlockScreen() {
-  let blocker = document.getElementById('devtoolsBlockScreen');
-  if (!blocker) {
-    blocker = document.createElement('div');
-    blocker.id = 'devtoolsBlockScreen';
-    blocker.style.cssText = [
-      'position:fixed',
-      'inset:0',
-      'z-index:2147483647',
-      'background:#FFF5F8',
-      'color:#4A2E1B',
-      'display:none',
-      'flex-direction:column',
-      'align-items:center',
-      'justify-content:center',
-      'padding:24px',
-      'text-align:center',
-      'font-family:"Noto Sans KR",sans-serif'
-    ].join(';');
-    blocker.innerHTML = `
-      <div style="max-width:360px;background:#fff;border:3px solid #5C3A21;border-radius:24px;padding:24px 20px;box-shadow:0 6px 0 #5C3A21;">
-        <div style="font-family:'Jua',sans-serif;font-size:1.45rem;margin-bottom:10px;color:#5C3A21;">개발자도구 감지됨</div>
-        <p style="font-size:0.92rem;line-height:1.55;margin-bottom:16px;font-weight:700;">개발자도구를 끄고 새로고침한 뒤 다시 진행해주세요.</p>
-        <button type="button" id="reloadAfterDevtoolsBtn" style="width:100%;border:2.5px solid #5C3A21;border-radius:14px;padding:11px 14px;background:#FFA6C1;color:#5C3A21;font-family:'Jua',sans-serif;font-size:1rem;cursor:pointer;box-shadow:0 3px 0 #5C3A21;">새로고침하기</button>
-      </div>
-    `;
-    document.body.appendChild(blocker);
-
-    const reloadBtn = document.getElementById('reloadAfterDevtoolsBtn');
-    if (reloadBtn) {
-      reloadBtn.addEventListener('click', () => {
-        window.location.reload();
-      });
-    }
-  }
-  return blocker;
-}
-
-function activateDevtoolsScreenBlock() {
-  if (isDevtoolsScreenBlocked) return;
-  isDevtoolsScreenBlocked = true;
-
-  const blocker = ensureDevtoolsBlockScreen();
-  blocker.style.display = 'flex';
-  document.documentElement.style.overflow = 'hidden';
-  document.body.style.overflow = 'hidden';
-}
 
 function isDevtoolsCurrentlyOpen() {
   const widthGap = Math.abs(window.outerWidth - window.innerWidth);
@@ -223,7 +174,6 @@ function triggerActualDebuggerMode() {
     const elapsed = performance.now() - startedAt;
 
     if (elapsed > 120 || isDevtoolsCurrentlyOpen()) {
-      activateDevtoolsScreenBlock();
       for (let i = 0; i < 6; i++) {
         debugger;
       }
@@ -263,7 +213,6 @@ function triggerActualDebuggerMode() {
 
   const monitorAndEngageDebugger = () => {
     if (isDevtoolsCurrentlyOpen()) {
-      activateDevtoolsScreenBlock();
       triggerActualDebuggerMode();
     }
   };
