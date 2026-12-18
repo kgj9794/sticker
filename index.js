@@ -40,6 +40,7 @@ const DEFAULT_STICKER_TIPS = [
 
 const LOADING_TEXT_FRAMES = ['loading.', 'loading..', 'loading...'];
 const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/;
+const DIGITS_ONLY_REGEX = /^\d+$/;
 const LOGOUT_TAP_WINDOW_MS = 5000;
 const LOGOUT_TAP_REQUIRED_COUNT = 10;
 const STICKER_CHANGE_VIBRATE_PATTERN = [80, 50, 120];
@@ -648,8 +649,8 @@ function dismissMobileKeyboard(targetScope = 'all') {
     activeEl.blur();
   }
 
-  const loginFields = [loginId, loginPw, loginSubmitBtn];
-  const registerFields = [regName, regId, checkIdBtn, regPw, regPwConfirm, regCaptchaInput, registerSubmitBtn];
+  const loginFields = [loginId, loginPw];
+  const registerFields = [regName, regId, regPw, regPwConfirm, regCaptchaInput];
 
   const targets =
     targetScope === 'login'
@@ -2007,12 +2008,6 @@ async function restoreSessionOnBoot() {
 openRegisterBtn.addEventListener('click', showRegisterScreenOnly);
 
 if (backToLoginBtn) {
-  backToLoginBtn.addEventListener('pointerdown', () => {
-    dismissMobileKeyboard('register');
-  });
-  backToLoginBtn.addEventListener('touchstart', () => {
-    dismissMobileKeyboard('register');
-  }, { passive: true });
   backToLoginBtn.addEventListener('click', (e) => {
     e.preventDefault();
     if (isTransitioningRegister || registerSection.classList.contains('register-suction-out')) {
@@ -2075,6 +2070,13 @@ checkIdBtn.addEventListener('click', async () => {
     return;
   }
 
+  if (DIGITS_ONLY_REGEX.test(username)) {
+    resetIdCheckState('아이디에 영어를 꼭 포함해주세요.', 'err');
+    showToast('아이디에 영어를 꼭 포함해주세요.', 3000);
+    regId.focus();
+    return;
+  }
+
   if (!USERNAME_REGEX.test(username)) {
     resetIdCheckState('3~20자 영문 소문자, 숫자, _만 사용할 수 있어요.', 'err');
     showToast('아이디 형식을 확인해주세요.', 3000);
@@ -2118,28 +2120,8 @@ checkIdBtn.addEventListener('click', async () => {
   }
 });
 
-if (registerSubmitBtn) {
-  registerSubmitBtn.addEventListener('pointerdown', () => {
-    dismissMobileKeyboard('register');
-  });
-  registerSubmitBtn.addEventListener('touchstart', () => {
-    dismissMobileKeyboard('register');
-  }, { passive: true });
-}
-
-if (regCaptchaInput) {
-  regCaptchaInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      dismissMobileKeyboard('register');
-    }
-  });
-}
-
 registerForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  dismissMobileKeyboard('register');
-  requestAnimationFrame(() => dismissMobileKeyboard('register'));
-  setTimeout(() => dismissMobileKeyboard('register'), 60);
   hideRegisterNotice();
 
   if (isSubmittingRegister) return;
@@ -2158,6 +2140,13 @@ registerForm.addEventListener('submit', async (e) => {
 
   if (!username) {
     showToast('아이디를 입력하세요', 3000);
+    regId.focus();
+    return;
+  }
+
+  if (DIGITS_ONLY_REGEX.test(username)) {
+    resetIdCheckState('아이디에 영어를 꼭 포함해주세요.', 'err');
+    showToast('아이디에 영어를 꼭 포함해주세요.', 3000);
     regId.focus();
     return;
   }
@@ -2206,6 +2195,7 @@ registerForm.addEventListener('submit', async (e) => {
     return;
   }
 
+  dismissMobileKeyboard('register');
   isSubmittingRegister = true;
   if (registerSubmitBtn) registerSubmitBtn.disabled = true;
   showActionLoadingOverlay();
@@ -2247,36 +2237,8 @@ registerForm.addEventListener('submit', async (e) => {
   }
 });
 
-if (loginSubmitBtn) {
-  loginSubmitBtn.addEventListener('pointerdown', () => {
-    dismissMobileKeyboard('login');
-  });
-  loginSubmitBtn.addEventListener('touchstart', () => {
-    dismissMobileKeyboard('login');
-  }, { passive: true });
-}
-
-if (loginId) {
-  loginId.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      dismissMobileKeyboard('login');
-    }
-  });
-}
-
-if (loginPw) {
-  loginPw.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      dismissMobileKeyboard('login');
-    }
-  });
-}
-
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  dismissMobileKeyboard('login');
-  requestAnimationFrame(() => dismissMobileKeyboard('login'));
-  setTimeout(() => dismissMobileKeyboard('login'), 60);
   hideNotice();
 
   const username = loginId.value.trim().toLowerCase();
@@ -2296,6 +2258,7 @@ loginForm.addEventListener('submit', async (e) => {
     return;
   }
 
+  dismissMobileKeyboard('login');
   setLoginButtonLoading(true);
   showActionLoadingOverlay();
 
