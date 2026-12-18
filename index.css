@@ -75,7 +75,14 @@ h1, h2, h3, button, .ribbon-badge, .tip-badge-btn, .tip-delta-pill, .percent-pil
   letter-spacing: 0.02em;
 }
 
-button, a, img {
+button, a {
+  touch-action: manipulation;
+  -ms-touch-action: manipulation;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+img {
   touch-action: pan-y;
   -webkit-user-drag: none;
   -webkit-touch-callout: none;
@@ -91,7 +98,7 @@ input {
   background: var(--white);
   color: var(--text-main);
   outline: none;
-  touch-action: pan-y;
+  touch-action: manipulation;
   -webkit-user-select: text;
   -moz-user-select: text;
   -ms-user-select: text;
