@@ -5,15 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#FFB7C5" />
   <title>마이멜로디 칭찬 스티커 - 관리자</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="shortcut icon" type="image/png" href="favicon.png" />
+  <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="admin.css" />
+  <link rel="stylesheet" href="admin_2.css" />
 </head>
 <body>
   <section id="loginSection" class="login-wrap">
     <div class="login-card">
-      <img src="mymelody.png" alt="마이멜로디" class="login-char" onerror="this.style.display='none'" />
+      <img src="main.gif" alt="마이멜로디" class="login-char" onerror="this.style.display='none'" />
       <span class="ribbon-badge">MY MELODY · TEACHER</span>
       <h1>선생님 관리 페이지</h1>
       <p>학생 관리, 스티커(상품/TIP) 설정 및 초기화 기능을 운영합니다.</p>
@@ -24,13 +27,23 @@
     </div>
   </section>
 
-  <!-- 초기 진입/복원용 로딩 화면 (실무 저장/반영은 우측 상단 스택 알림으로 비차단 처리) -->
+  <!-- 로그인/초기 진입 로딩 화면 (메인 화면과 동일한 배경) -->
   <div id="loadingOverlay" class="loading-overlay hidden" role="status" aria-live="polite" aria-label="데이터 불러오는 중">
     <div class="loading-box">
       <div class="loading-circle">
         <img id="loadingRandomImg" src="loading1.gif" alt="로딩 중" onerror="this.style.display='none'" />
       </div>
       <p id="loadingDotsText" class="loading-text">loading.</p>
+    </div>
+  </div>
+
+  <!-- 1분 무동작 화면 보호기 -->
+  <div id="screensaverOverlay" class="screensaver-overlay hidden" role="dialog" aria-modal="true" aria-label="화면 보호기">
+    <div class="screensaver-inner">
+      <div class="screensaver-gif-wrap">
+        <img src="wait.gif" alt="대기 화면" class="screensaver-gif" onerror="this.style.display='none'" />
+      </div>
+      <p class="screensaver-text">화면 보호기에 진입하였습니다.<br /><br />마우스를 움직여 화면보호기를 해제하세요.</p>
     </div>
   </div>
 
@@ -42,7 +55,6 @@
       <div class="header-inner">
         <div class="header-left">
           <img src="main.gif" alt="메인 애니메이션" class="header-main-gif" onerror="this.style.display='none'" />
-          <img src="mymelody.png" alt="" class="header-char" onerror="this.style.display='none'" />
           <div class="header-title-group">
             <h1>칭찬 스티커 관리자</h1>
             <span id="sessionCountdownText" class="session-note">60분 0초 뒤 로그아웃 됩니다.</span>
@@ -134,7 +146,6 @@
 
       <!-- 선택된 카테고리 상세 화면 래퍼 -->
       <section id="categoryDetailWrapper" class="category-detail-wrapper hidden">
-        <!-- 뒤로가기 + 카테고리 탭 + 카테고리 제목까지 한 번에 고정되는 상단 바 -->
         <div class="sticky-detail-bar">
           <div class="sticky-top-controls">
             <button type="button" id="backToCategoriesBtn" class="btn-outline back-nav-btn" aria-label="이전 메뉴로 뒤로가기">&lt;</button>
@@ -190,7 +201,6 @@
                 </div>
               </div>
 
-              <!-- 학생 스티커 일괄 수정 패널 -->
               <div id="batchStickerPanel" class="batch-sticker-panel hidden" role="region" aria-label="학생 스티커 일괄 수정">
                 <div class="batch-panel-top">
                   <div>
@@ -271,7 +281,7 @@
           </div>
         </div>
 
-        <!-- 2. 스티커 관련 (스티커 상품 관련 + 스티커 TIP! 관련 병합) -->
+        <!-- 2. 스티커 관련 -->
         <div id="panel-stickers" class="category-panel hidden">
           <div class="category-header-row">
             <div class="category-header">
@@ -365,7 +375,56 @@
     </main>
   </div>
 
-  <!-- 학생 스티커 히스토리 팝업 모달 (아래->위 등장 / 위->아래 퇴장) -->
+  <!-- 로그아웃 확인 팝업 (학생 화면과 동일한 스타일) -->
+  <div id="logoutModalBackdrop" class="history-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="logoutModalTitle">
+    <div id="logoutModalCard" class="history-modal-card confirm-popup-card">
+      <div class="history-modal-header">
+        <div>
+          <span class="mini-ribbon">LOGOUT</span>
+          <h3 id="logoutModalTitle">로그아웃 확인</h3>
+          <p class="history-modal-sub">정말 로그아웃 하시겠습니까?</p>
+        </div>
+        <button type="button" id="closeLogoutModalBtn" class="btn-outline history-modal-close" aria-label="로그아웃 팝업 닫기">✕</button>
+      </div>
+      <div class="history-modal-body confirm-popup-body">
+        <p class="confirm-popup-msg">정말 로그아웃 하시겠습니까?</p>
+        <div class="confirm-popup-actions">
+          <button type="button" id="cancelLogoutModalBtn" class="btn-outline btn-sm">취소</button>
+          <button type="button" id="confirmLogoutModalBtn" class="btn-primary btn-sm">로그아웃</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Danger Zone 관리자 비밀번호 재확인 팝업 -->
+  <div id="dangerPasswordModalBackdrop" class="history-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dangerPasswordModalTitle">
+    <div id="dangerPasswordModalCard" class="history-modal-card confirm-popup-card">
+      <div class="history-modal-header danger-modal-header">
+        <div>
+          <span class="mini-ribbon danger-ribbon">DANGER CONFIRM</span>
+          <h3 id="dangerPasswordModalTitle">관리자 비밀번호 확인</h3>
+          <p id="dangerPasswordModalSubtitle" class="history-modal-sub">삭제를 진행하려면 관리자 비밀번호를 한 번 더 입력하세요.</p>
+        </div>
+        <button type="button" id="closeDangerPasswordModalBtn" class="btn-outline history-modal-close" aria-label="비밀번호 확인 팝업 닫기">✕</button>
+      </div>
+      <form id="dangerPasswordForm" class="history-modal-body confirm-popup-body">
+        <p id="dangerPasswordPromptText" class="confirm-popup-msg">위험 작업을 실행하기 위해 관리자 비밀번호를 한 번 더 입력해주세요.</p>
+        <input
+          type="password"
+          id="dangerConfirmPasswordInput"
+          placeholder="관리자 비밀번호를 입력하세요."
+          autocomplete="new-password"
+          required
+        />
+        <div class="confirm-popup-actions">
+          <button type="button" id="cancelDangerPasswordModalBtn" class="btn-outline btn-sm">취소</button>
+          <button type="submit" id="confirmDangerPasswordBtn" class="btn-danger-item btn-sm">삭제 진행</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 학생 스티커 히스토리 팝업 모달 -->
   <div id="historyModalBackdrop" class="history-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
     <div id="historyModalCard" class="history-modal-card">
       <div class="history-modal-header">
@@ -380,7 +439,7 @@
     </div>
   </div>
 
-  <!-- 학생 상품 팝업 모달 (아래->위 등장 / 위->아래 퇴장) -->
+  <!-- 학생 상품 팝업 모달 -->
   <div id="rewardModalBackdrop" class="history-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rewardModalTitle">
     <div id="rewardModalCard" class="history-modal-card">
       <div class="history-modal-header">
@@ -397,6 +456,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="admin.js"></script>
+  <script src="admin_2.js"></script>
 </body>
 </html>
