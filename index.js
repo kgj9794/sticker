@@ -145,8 +145,8 @@ let lastLogoutTriggerAt = 0;
 const objectUrlByAsset = new Map();
 let mediaDbPromise = null;
 let gifLoopKeeperTimer = null;
-let isDebugModeActive = false;
-let debugOverlayEl = null;
+let isDebuggerTrapRunning = false;
+let isDevtoolsScreenBlocked = false;
 
 let currentState = {
   student: { name: '', username: '', stickers: 0, updatedAt: '' },
@@ -158,40 +158,52 @@ let currentState = {
   logs: []
 };
 
-function ensureDebugModeOverlay() {
-  if (debugOverlayEl && debugOverlayEl.isConnected) return debugOverlayEl;
+function ensureDevtoolsBlockScreen() {
+  let blocker = document.getElementById('devtoolsBlockScreen');
+  if (!blocker) {
+    blocker = document.createElement('div');
+    blocker.id = 'devtoolsBlockScreen';
+    blocker.style.cssText = [
+      'position:fixed',
+      'inset:0',
+      'z-index:2147483647',
+      'background:#FFF5F8',
+      'color:#4A2E1B',
+      'display:none',
+      'flex-direction:column',
+      'align-items:center',
+      'justify-content:center',
+      'padding:24px',
+      'text-align:center',
+      'font-family:"Noto Sans KR",sans-serif'
+    ].join(';');
+    blocker.innerHTML = `
+      <div style="max-width:360px;background:#fff;border:3px solid #5C3A21;border-radius:24px;padding:24px 20px;box-shadow:0 6px 0 #5C3A21;">
+        <div style="font-family:'Jua',sans-serif;font-size:1.45rem;margin-bottom:10px;color:#5C3A21;">개발자도구 감지됨</div>
+        <p style="font-size:0.92rem;line-height:1.55;margin-bottom:16px;font-weight:700;">개발자도구를 끄고 새로고침한 뒤 다시 진행해주세요.</p>
+        <button type="button" id="reloadAfterDevtoolsBtn" style="width:100%;border:2.5px solid #5C3A21;border-radius:14px;padding:11px 14px;background:#FFA6C1;color:#5C3A21;font-family:'Jua',sans-serif;font-size:1rem;cursor:pointer;box-shadow:0 3px 0 #5C3A21;">새로고침하기</button>
+      </div>
+    `;
+    document.body.appendChild(blocker);
 
-  const overlay = document.createElement('div');
-  overlay.id = 'devtoolsDebugOverlay';
-  overlay.className = 'devtools-debug-overlay hidden';
-  overlay.setAttribute('role', 'alertdialog');
-  overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-labelledby', 'devtoolsDebugTitle');
-
-  overlay.innerHTML = `
-    <div class="devtools-debug-card">
-      <span class="devtools-debug-badge">DEBUG MODE</span>
-      <h2 id="devtoolsDebugTitle" class="devtools-debug-title">개발자모드 감지</h2>
-      <p class="devtools-debug-desc">개발자도구를 끄고 다시 진행하십시오.</p>
-      <button type="button" id="resumeAfterDevtoolsBtn" class="btn-primary">다시 진행하기</button>
-    </div>
-  `;
-
-  document.body.appendChild(overlay);
-  debugOverlayEl = overlay;
-
-  const resumeBtn = document.getElementById('resumeAfterDevtoolsBtn');
-  if (resumeBtn) {
-    resumeBtn.addEventListener('click', () => {
-      if (isDevtoolsCurrentlyOpen()) {
-        showToast('개발자도구를 먼저 닫아주세요.', 2500);
-        return;
-      }
-      exitDebugMode();
-    });
+    const reloadBtn = document.getElementById('reloadAfterDevtoolsBtn');
+    if (reloadBtn) {
+      reloadBtn.addEventListener('click', () => {
+        window.location.reload();
+      });
+    }
   }
+  return blocker;
+}
 
-  return overlay;
+function activateDevtoolsScreenBlock() {
+  if (isDevtoolsScreenBlocked) return;
+  isDevtoolsScreenBlocked = true;
+
+  const blocker = ensureDevtoolsBlockScreen();
+  blocker.style.display = 'flex';
+  document.documentElement.style.overflow = 'hidden';
+  document.body.style.overflow = 'hidden';
 }
 
 function isDevtoolsCurrentlyOpen() {
@@ -200,28 +212,30 @@ function isDevtoolsCurrentlyOpen() {
   return widthGap > DEVTOOLS_SIZE_THRESHOLD_PX || heightGap > DEVTOOLS_SIZE_THRESHOLD_PX;
 }
 
-function enterDebugMode() {
-  const overlay = ensureDebugModeOverlay();
-  if (!isDebugModeActive) {
-    isDebugModeActive = true;
-    overlay.classList.remove('hidden');
-    overlay.style.display = 'flex';
+function triggerActualDebuggerMode() {
+  if (isDebuggerTrapRunning) return;
+  isDebuggerTrapRunning = true;
+
+  try {
+    const trapFn = new Function('debugger;');
+    const startedAt = performance.now();
+    trapFn();
+    const elapsed = performance.now() - startedAt;
+
+    if (elapsed > 120 || isDevtoolsCurrentlyOpen()) {
+      activateDevtoolsScreenBlock();
+      for (let i = 0; i < 6; i++) {
+        debugger;
+      }
+    }
+  } catch (e) {
+    // 예외 무시
+  } finally {
+    isDebuggerTrapRunning = false;
   }
 }
 
-function exitDebugMode() {
-  isDebugModeActive = false;
-  if (debugOverlayEl) {
-    debugOverlayEl.classList.add('hidden');
-    debugOverlayEl.style.display = 'none';
-  }
-  enforceInfiniteGifPlayback(document, true);
-  showToast('정상 화면으로 다시 진행합니다.', 2200);
-}
-
-(function blockF12AndMonitorDevTools() {
-  ensureDebugModeOverlay();
-
+(function blockF12AndEngageDebugger() {
   window.addEventListener(
     'keydown',
     (e) => {
@@ -235,32 +249,27 @@ function exitDebugMode() {
         (isCtrlOrMeta && key === 'u') ||
         (e.metaKey && e.altKey && ['i', 'j', 'c', 'u'].includes(key));
 
-      if (isF12) {
+      if (isF12 || isDevShortcut) {
         e.preventDefault();
         e.stopPropagation();
-        enterDebugMode();
-        return false;
-      }
-
-      if (isDevShortcut) {
-        e.preventDefault();
-        e.stopPropagation();
+        setTimeout(() => {
+          triggerActualDebuggerMode();
+        }, 50);
         return false;
       }
     },
     true
   );
 
-  const checkDevToolsState = () => {
+  const monitorAndEngageDebugger = () => {
     if (isDevtoolsCurrentlyOpen()) {
-      enterDebugMode();
-    } else if (isDebugModeActive) {
-      exitDebugMode();
+      activateDevtoolsScreenBlock();
+      triggerActualDebuggerMode();
     }
   };
 
-  window.addEventListener('resize', checkDevToolsState);
-  setInterval(checkDevToolsState, 900);
+  window.addEventListener('resize', monitorAndEngageDebugger);
+  setInterval(monitorAndEngageDebugger, 700);
 })();
 
 function normalizeStickerTipsList(rawTips) {
