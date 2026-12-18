@@ -1195,15 +1195,19 @@ input:focus {
 }
 
 .sticker-slot.milestone-end {
-  border-style: dashed;
-  border-color: var(--outline-brown);
-  color: var(--outline-brown);
+  border: 2.5px solid var(--pink-deep);
+  color: var(--pink-deep);
 }
 
 .sticker-slot.stamped {
   background: var(--pink-light);
   border: 1.5px solid var(--outline-brown);
   border-style: solid;
+  box-shadow: 0 2px 0 var(--pink-deep);
+}
+
+.sticker-slot.stamped.milestone-end {
+  border: 2.5px solid var(--pink-deep);
   box-shadow: 0 2px 0 var(--pink-deep);
 }
 
