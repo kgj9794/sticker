@@ -44,6 +44,7 @@ const LOGOUT_TAP_WINDOW_MS = 5000;
 const LOGOUT_TAP_REQUIRED_COUNT = 10;
 const STICKER_CHANGE_VIBRATE_PATTERN = [80, 50, 120];
 const REWARD_UNLOCKED_VIBRATE_PATTERN = [65, 65, 65];
+const DEVTOOLS_SIZE_THRESHOLD_PX = 160;
 
 const actionLoadingOverlay = document.getElementById('actionLoadingOverlay');
 const actionLoadingGif = document.getElementById('actionLoadingGif');
@@ -144,6 +145,8 @@ let lastLogoutTriggerAt = 0;
 const objectUrlByAsset = new Map();
 let mediaDbPromise = null;
 let gifLoopKeeperTimer = null;
+let isDebugModeActive = false;
+let debugOverlayEl = null;
 
 let currentState = {
   student: { name: '', username: '', stickers: 0, updatedAt: '' },
@@ -154,6 +157,111 @@ let currentState = {
   rewardClaims: {},
   logs: []
 };
+
+function ensureDebugModeOverlay() {
+  if (debugOverlayEl && debugOverlayEl.isConnected) return debugOverlayEl;
+
+  const overlay = document.createElement('div');
+  overlay.id = 'devtoolsDebugOverlay';
+  overlay.className = 'devtools-debug-overlay hidden';
+  overlay.setAttribute('role', 'alertdialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-labelledby', 'devtoolsDebugTitle');
+
+  overlay.innerHTML = `
+    <div class="devtools-debug-card">
+      <span class="devtools-debug-badge">DEBUG MODE</span>
+      <h2 id="devtoolsDebugTitle" class="devtools-debug-title">개발자모드 감지</h2>
+      <p class="devtools-debug-desc">개발자도구를 끄고 다시 진행하십시오.</p>
+      <button type="button" id="resumeAfterDevtoolsBtn" class="btn-primary">다시 진행하기</button>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+  debugOverlayEl = overlay;
+
+  const resumeBtn = document.getElementById('resumeAfterDevtoolsBtn');
+  if (resumeBtn) {
+    resumeBtn.addEventListener('click', () => {
+      if (isDevtoolsCurrentlyOpen()) {
+        showToast('개발자도구를 먼저 닫아주세요.', 2500);
+        return;
+      }
+      exitDebugMode();
+    });
+  }
+
+  return overlay;
+}
+
+function isDevtoolsCurrentlyOpen() {
+  const widthGap = Math.abs(window.outerWidth - window.innerWidth);
+  const heightGap = Math.abs(window.outerHeight - window.innerHeight);
+  return widthGap > DEVTOOLS_SIZE_THRESHOLD_PX || heightGap > DEVTOOLS_SIZE_THRESHOLD_PX;
+}
+
+function enterDebugMode() {
+  const overlay = ensureDebugModeOverlay();
+  if (!isDebugModeActive) {
+    isDebugModeActive = true;
+    overlay.classList.remove('hidden');
+    overlay.style.display = 'flex';
+  }
+}
+
+function exitDebugMode() {
+  isDebugModeActive = false;
+  if (debugOverlayEl) {
+    debugOverlayEl.classList.add('hidden');
+    debugOverlayEl.style.display = 'none';
+  }
+  enforceInfiniteGifPlayback(document, true);
+  showToast('정상 화면으로 다시 진행합니다.', 2200);
+}
+
+(function blockF12AndMonitorDevTools() {
+  ensureDebugModeOverlay();
+
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const key = String(e.key || '').toLowerCase();
+      const code = String(e.code || '').toLowerCase();
+      const isF12 = e.keyCode === 123 || key === 'f12' || code === 'f12';
+      const isCtrlOrMeta = Boolean(e.ctrlKey || e.metaKey);
+      const isDevShortcut =
+        isF12 ||
+        (isCtrlOrMeta && e.shiftKey && ['i', 'j', 'c', 'k'].includes(key)) ||
+        (isCtrlOrMeta && key === 'u') ||
+        (e.metaKey && e.altKey && ['i', 'j', 'c', 'u'].includes(key));
+
+      if (isF12) {
+        e.preventDefault();
+        e.stopPropagation();
+        enterDebugMode();
+        return false;
+      }
+
+      if (isDevShortcut) {
+        e.preventDefault();
+        e.stopPropagation();
+        return false;
+      }
+    },
+    true
+  );
+
+  const checkDevToolsState = () => {
+    if (isDevtoolsCurrentlyOpen()) {
+      enterDebugMode();
+    } else if (isDebugModeActive) {
+      exitDebugMode();
+    }
+  };
+
+  window.addEventListener('resize', checkDevToolsState);
+  setInterval(checkDevToolsState, 900);
+})();
 
 function normalizeStickerTipsList(rawTips) {
   if (!Array.isArray(rawTips)) {
@@ -189,30 +297,6 @@ function normalizeStickerTipsList(rawTips) {
     }
   `;
   document.head.appendChild(styleEl);
-})();
-
-(function blockDevToolsShortcutsOnly() {
-  window.addEventListener(
-    'keydown',
-    (e) => {
-      const key = String(e.key || '').toLowerCase();
-      const code = String(e.code || '').toLowerCase();
-      const isF12 = e.keyCode === 123 || key === 'f12' || code === 'f12';
-      const isCtrlOrMeta = Boolean(e.ctrlKey || e.metaKey);
-      const isDevShortcut =
-        isF12 ||
-        (isCtrlOrMeta && e.shiftKey && ['i', 'j', 'c', 'k'].includes(key)) ||
-        (isCtrlOrMeta && key === 'u') ||
-        (e.metaKey && e.altKey && ['i', 'j', 'c', 'u'].includes(key));
-
-      if (isDevShortcut) {
-        e.preventDefault();
-        e.stopPropagation();
-        return false;
-      }
-    },
-    true
-  );
 })();
 
 function getStickerImageSrcForSlot(slotNumber) {
