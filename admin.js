@@ -1,20 +1,21 @@
 // ★ 배포한 Google Apps Script 웹 앱 URL을 입력하세요.
 const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxP3PiboebyqRklmB47mRBmz6iDHx_MznplEakZybpEjY-AX6ZedthyU2Bsah4lOr-ATg/exec';
 const API_TIMEOUT_MS = 20000;
-const SESSION_DURATION_MS = 60 * 60 * 1000; // 로그인 유지 및 미동작 자동 로그아웃 기준: 1시간
+const SESSION_DURATION_MS = 60 * 60 * 1000;
 const AUTH_STORAGE_KEY = 'mymelody_admin_session_v1';
 const CATEGORY_ORDER = ['students', 'stickers', 'danger'];
-const TOAST_DURATION_MS = 3000; // 모든 알림 3초 유지
+const TOAST_DURATION_MS = 3000;
 const GOAL_OPTIONS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const HEADER_FADE_SCROLL_THRESHOLD = 24;
 const MIN_STICKER_DELTA = -10;
 const MAX_STICKER_DELTA = 10;
 const DEFAULT_REASON_FALLBACK = ['발표 참여', '과제 제출', '도움 주기', '수업 태도 미흡'];
+const IDLE_SCREENSAVER_MS = 60 * 1000; // 1분 무동작 화면 보호기
 
 let adminPassword = '';
 let sessionExpiresAt = 0;
-let activeCategory = null; // null이면 3개 카테고리 선택 화면 표시
-let isPendingSubView = false; // 'students' 하위 계정 승인 대기 화면 여부
+let activeCategory = null;
+let isPendingSubView = false;
 let pendingStudents = [];
 let approvedStudents = [];
 let selectedPendingUsernames = new Set();
@@ -28,6 +29,11 @@ let countdownInterval = null;
 let isSavingGoal = false;
 let isBulkPendingRunning = false;
 
+// 1분 무동작 화면 보호기 상태
+let idleTimerId = null;
+let screensaverHideTimer = null;
+let isScreensaverActive = false;
+
 // 승인된 학생 개별 UI 상태
 let openStickerDrawerUsername = null;
 let historyModalUsername = null;
@@ -36,8 +42,20 @@ let historyModalCloseTimer = null;
 let rewardModalUsername = null;
 let isClosingRewardModal = false;
 let rewardModalCloseTimer = null;
-const stickerDraftByStudent = new Map(); // username -> { reason, delta }
-const localHistoryByStudent = new Map(); // username -> Array<{ delta, reason, time }>
+const stickerDraftByStudent = new Map();
+const localHistoryByStudent = new Map();
+
+// 로그아웃 확인 팝업 상태
+let isLogoutModalOpen = false;
+let isClosingLogoutModal = false;
+let logoutModalCloseTimer = null;
+let pendingLogoutMessage = '';
+
+// Danger Zone 관리자 비밀번호 재확인 팝업 상태
+let isDangerPasswordModalOpen = false;
+let isClosingDangerPasswordModal = false;
+let dangerPasswordModalCloseTimer = null;
+let pendingDangerAction = null; // { type: 'single' | 'all', username?: string, name?: string }
 
 // 학생 스티커 일괄 수정 상태
 let isBatchStickerOpen = false;
@@ -65,6 +83,7 @@ const loginSection = document.getElementById('loginSection');
 const loadingOverlay = document.getElementById('loadingOverlay');
 const loadingRandomImg = document.getElementById('loadingRandomImg');
 const loadingDotsText = document.getElementById('loadingDotsText');
+const screensaverOverlay = document.getElementById('screensaverOverlay');
 const statusToastStack = document.getElementById('statusToastStack');
 const dashboardSection = document.getElementById('dashboardSection');
 const loginForm = document.getElementById('loginForm');
@@ -121,7 +140,6 @@ const pendingSelectedCount = document.getElementById('pendingSelectedCount');
 const pendingList = document.getElementById('pendingList');
 const approvedList = document.getElementById('approvedList');
 
-// 학생 스티커 일괄 수정 엘리먼트
 const toggleBatchStickerBtn = document.getElementById('toggleBatchStickerBtn');
 const batchStickerPanel = document.getElementById('batchStickerPanel');
 const batchSelectedSummary = document.getElementById('batchSelectedSummary');
@@ -138,6 +156,19 @@ const applyBatchStickerBtn = document.getElementById('applyBatchStickerBtn');
 const dangerStudentList = document.getElementById('dangerStudentList');
 const deleteAllStudentsBtn = document.getElementById('deleteAllStudentsBtn');
 
+const logoutModalBackdrop = document.getElementById('logoutModalBackdrop');
+const closeLogoutModalBtn = document.getElementById('closeLogoutModalBtn');
+const cancelLogoutModalBtn = document.getElementById('cancelLogoutModalBtn');
+const confirmLogoutModalBtn = document.getElementById('confirmLogoutModalBtn');
+
+const dangerPasswordModalBackdrop = document.getElementById('dangerPasswordModalBackdrop');
+const dangerPasswordModalSubtitle = document.getElementById('dangerPasswordModalSubtitle');
+const dangerPasswordPromptText = document.getElementById('dangerPasswordPromptText');
+const dangerPasswordForm = document.getElementById('dangerPasswordForm');
+const dangerConfirmPasswordInput = document.getElementById('dangerConfirmPasswordInput');
+const closeDangerPasswordModalBtn = document.getElementById('closeDangerPasswordModalBtn');
+const cancelDangerPasswordModalBtn = document.getElementById('cancelDangerPasswordModalBtn');
+
 const historyModalBackdrop = document.getElementById('historyModalBackdrop');
 const historyModalTitle = document.getElementById('historyModalTitle');
 const historyModalSubtitle = document.getElementById('historyModalSubtitle');
@@ -151,6 +182,353 @@ const rewardModalBody = document.getElementById('rewardModalBody');
 const closeRewardModalBtn = document.getElementById('closeRewardModalBtn');
 
 const toast = document.getElementById('toast');
+
+/* PWA Service Worker 등록 */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch((err) => {
+      console.warn('서비스 워커 등록 실패:', err);
+    });
+  });
+}
+
+/* 1분 무동작 화면 보호기 제어 */
+function showScreensaver() {
+  if (!adminPassword || !dashboardSection || dashboardSection.classList.contains('hidden')) return;
+  if (isScreensaverActive || !screensaverOverlay) return;
+  clearTimeout(screensaverHideTimer);
+  screensaverHideTimer = null;
+  isScreensaverActive = true;
+  screensaverOverlay.classList.remove('hidden');
+  void screensaverOverlay.offsetWidth;
+  screensaverOverlay.classList.add('is-visible');
+}
+
+function hideScreensaver(immediate = false) {
+  if (!screensaverOverlay) {
+    isScreensaverActive = false;
+    return;
+  }
+  clearTimeout(screensaverHideTimer);
+  screensaverHideTimer = null;
+
+  if (!isScreensaverActive && screensaverOverlay.classList.contains('hidden')) return;
+  isScreensaverActive = false;
+  screensaverOverlay.classList.remove('is-visible');
+
+  if (immediate) {
+    screensaverOverlay.classList.add('hidden');
+    return;
+  }
+
+  screensaverHideTimer = setTimeout(() => {
+    if (!isScreensaverActive) {
+      screensaverOverlay.classList.add('hidden');
+    }
+    screensaverHideTimer = null;
+  }, 1400);
+}
+
+function scheduleIdleScreensaver() {
+  clearTimeout(idleTimerId);
+  idleTimerId = null;
+  if (!adminPassword || !dashboardSection || dashboardSection.classList.contains('hidden')) return;
+  idleTimerId = setTimeout(showScreensaver, IDLE_SCREENSAVER_MS);
+}
+
+window.addEventListener('mousemove', () => {
+  if (isScreensaverActive) {
+    hideScreensaver(false);
+  }
+  scheduleIdleScreensaver();
+}, { passive: true });
+
+/* 팝업 열기 / 닫기 & 브라우저 뒤로가기 연동 */
+function pushModalHistoryState(modalName) {
+  if (isHandlingPopState) return;
+  try {
+    window.history.pushState(
+      { adminModal: modalName, adminDepth: activeCategory ? 'detail' : 'hub', category: activeCategory, pendingSub: isPendingSubView },
+      '',
+      `#modal-${modalName}`
+    );
+  } catch (err) {
+    console.warn('모달 히스토리 pushState 실패:', err);
+  }
+}
+
+function syncModalHistoryBack(modalName) {
+  if (isHandlingPopState) return;
+  if (window.history.state && window.history.state.adminModal === modalName) {
+    isHandlingPopState = true;
+    window.history.back();
+    setTimeout(() => {
+      isHandlingPopState = false;
+    }, 0);
+  }
+}
+
+function hasAnyOpenModal() {
+  const historyOpen = historyModalBackdrop && !historyModalBackdrop.classList.contains('hidden') && !isClosingHistoryModal;
+  const rewardOpen = rewardModalBackdrop && !rewardModalBackdrop.classList.contains('hidden') && !isClosingRewardModal;
+  const logoutOpen = isLogoutModalOpen && !isClosingLogoutModal;
+  const dangerPwOpen = isDangerPasswordModalOpen && !isClosingDangerPasswordModal;
+  return Boolean(historyOpen || rewardOpen || logoutOpen || dangerPwOpen);
+}
+
+function closeTopModalFromBackButton() {
+  if (isDangerPasswordModalOpen && !isClosingDangerPasswordModal) {
+    closeDangerPasswordModal(false, false);
+    return true;
+  }
+  if (isLogoutModalOpen && !isClosingLogoutModal) {
+    closeLogoutModal(false, false);
+    return true;
+  }
+  if (rewardModalBackdrop && !rewardModalBackdrop.classList.contains('hidden') && !isClosingRewardModal) {
+    closeRewardModal(false, false);
+    return true;
+  }
+  if (historyModalBackdrop && !historyModalBackdrop.classList.contains('hidden') && !isClosingHistoryModal) {
+    closeHistoryModal(false, false);
+    return true;
+  }
+  return false;
+}
+
+/* 로그아웃 확인 팝업 제어 */
+function openLogoutModal(msg = '') {
+  if (!logoutModalBackdrop) {
+    logout(msg, { skipConfirm: true });
+    return;
+  }
+  clearTimeout(logoutModalCloseTimer);
+  logoutModalCloseTimer = null;
+  isClosingLogoutModal = false;
+  isLogoutModalOpen = true;
+  pendingLogoutMessage = msg || '';
+
+  logoutModalBackdrop.classList.remove('hidden', 'is-closing');
+  void logoutModalBackdrop.offsetWidth;
+  pushModalHistoryState('logout');
+}
+
+function closeLogoutModal(immediate = false, syncHistory = true) {
+  if (!logoutModalBackdrop) {
+    isLogoutModalOpen = false;
+    isClosingLogoutModal = false;
+    return;
+  }
+  clearTimeout(logoutModalCloseTimer);
+  logoutModalCloseTimer = null;
+
+  if (immediate || logoutModalBackdrop.classList.contains('hidden')) {
+    isLogoutModalOpen = false;
+    isClosingLogoutModal = false;
+    logoutModalBackdrop.classList.remove('is-closing');
+    logoutModalBackdrop.classList.add('hidden');
+    if (syncHistory) syncModalHistoryBack('logout');
+    return;
+  }
+
+  if (isClosingLogoutModal) return;
+  isClosingLogoutModal = true;
+  isLogoutModalOpen = false;
+  logoutModalBackdrop.classList.add('is-closing');
+
+  logoutModalCloseTimer = setTimeout(() => {
+    isClosingLogoutModal = false;
+    logoutModalBackdrop.classList.add('hidden');
+    logoutModalBackdrop.classList.remove('is-closing');
+    logoutModalCloseTimer = null;
+  }, 240);
+
+  if (syncHistory) syncModalHistoryBack('logout');
+}
+
+if (closeLogoutModalBtn) {
+  closeLogoutModalBtn.addEventListener('click', () => closeLogoutModal(false, true));
+}
+if (cancelLogoutModalBtn) {
+  cancelLogoutModalBtn.addEventListener('click', () => closeLogoutModal(false, true));
+}
+if (logoutModalBackdrop) {
+  logoutModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === logoutModalBackdrop) {
+      closeLogoutModal(false, true);
+    }
+  });
+}
+if (confirmLogoutModalBtn) {
+  confirmLogoutModalBtn.addEventListener('click', () => {
+    const msg = pendingLogoutMessage;
+    pendingLogoutMessage = '';
+    closeLogoutModal(true, false);
+    logout(msg, { skipConfirm: true });
+  });
+}
+
+/* Danger Zone 관리자 비밀번호 재확인 팝업 제어 */
+function openDangerPasswordModal(actionSpec) {
+  if (!dangerPasswordModalBackdrop) return;
+  clearTimeout(dangerPasswordModalCloseTimer);
+  dangerPasswordModalCloseTimer = null;
+  isClosingDangerPasswordModal = false;
+  isDangerPasswordModalOpen = true;
+  pendingDangerAction = actionSpec;
+
+  if (actionSpec && actionSpec.type === 'all') {
+    if (dangerPasswordModalSubtitle) {
+      dangerPasswordModalSubtitle.textContent = `전체 학생(${actionSpec.totalCount}명) 일괄 삭제 · 관리자 비밀번호 재확인`;
+    }
+    if (dangerPasswordPromptText) {
+      dangerPasswordPromptText.textContent = `모든 학생(${actionSpec.totalCount}명)과 보유 스티커·상품·기록이 삭제됩니다. 관리자 비밀번호를 한 번 더 입력하세요.`;
+    }
+  } else if (actionSpec) {
+    const labelName = actionSpec.name || `@${actionSpec.username}`;
+    if (dangerPasswordModalSubtitle) {
+      dangerPasswordModalSubtitle.textContent = `${labelName}(@${actionSpec.username}) 완전 삭제 · 관리자 비밀번호 재확인`;
+    }
+    if (dangerPasswordPromptText) {
+      dangerPasswordPromptText.textContent = `'${labelName}' 학생과 보유 스티커·상품 내역을 완전히 삭제하려면 관리자 비밀번호를 한 번 더 입력하세요.`;
+    }
+  }
+
+  if (dangerConfirmPasswordInput) {
+    dangerConfirmPasswordInput.value = '';
+  }
+
+  dangerPasswordModalBackdrop.classList.remove('hidden', 'is-closing');
+  void dangerPasswordModalBackdrop.offsetWidth;
+  pushModalHistoryState('danger-password');
+
+  setTimeout(() => {
+    if (dangerConfirmPasswordInput) dangerConfirmPasswordInput.focus();
+  }, 60);
+}
+
+function closeDangerPasswordModal(immediate = false, syncHistory = true) {
+  if (!dangerPasswordModalBackdrop) {
+    isDangerPasswordModalOpen = false;
+    isClosingDangerPasswordModal = false;
+    pendingDangerAction = null;
+    return;
+  }
+  clearTimeout(dangerPasswordModalCloseTimer);
+  dangerPasswordModalCloseTimer = null;
+
+  if (immediate || dangerPasswordModalBackdrop.classList.contains('hidden')) {
+    isDangerPasswordModalOpen = false;
+    isClosingDangerPasswordModal = false;
+    pendingDangerAction = null;
+    if (dangerConfirmPasswordInput) dangerConfirmPasswordInput.value = '';
+    dangerPasswordModalBackdrop.classList.remove('is-closing');
+    dangerPasswordModalBackdrop.classList.add('hidden');
+    if (syncHistory) syncModalHistoryBack('danger-password');
+    return;
+  }
+
+  if (isClosingDangerPasswordModal) return;
+  isClosingDangerPasswordModal = true;
+  isDangerPasswordModalOpen = false;
+  dangerPasswordModalBackdrop.classList.add('is-closing');
+
+  dangerPasswordModalCloseTimer = setTimeout(() => {
+    isClosingDangerPasswordModal = false;
+    pendingDangerAction = null;
+    if (dangerConfirmPasswordInput) dangerConfirmPasswordInput.value = '';
+    dangerPasswordModalBackdrop.classList.add('hidden');
+    dangerPasswordModalBackdrop.classList.remove('is-closing');
+    dangerPasswordModalCloseTimer = null;
+  }, 240);
+
+  if (syncHistory) syncModalHistoryBack('danger-password');
+}
+
+if (closeDangerPasswordModalBtn) {
+  closeDangerPasswordModalBtn.addEventListener('click', () => closeDangerPasswordModal(false, true));
+}
+if (cancelDangerPasswordModalBtn) {
+  cancelDangerPasswordModalBtn.addEventListener('click', () => closeDangerPasswordModal(false, true));
+}
+if (dangerPasswordModalBackdrop) {
+  dangerPasswordModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === dangerPasswordModalBackdrop) {
+      closeDangerPasswordModal(false, true);
+    }
+  });
+}
+
+if (dangerPasswordForm) {
+  dangerPasswordForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const enteredPw = dangerConfirmPasswordInput ? dangerConfirmPasswordInput.value : '';
+    if (!enteredPw) {
+      showToast('관리자 비밀번호를 입력해주세요.', TOAST_DURATION_MS);
+      if (dangerConfirmPasswordInput) dangerConfirmPasswordInput.focus();
+      return;
+    }
+
+    if (enteredPw !== adminPassword) {
+      showToast('관리자 비밀번호가 일치하지 않습니다.', TOAST_DURATION_MS);
+      if (dangerConfirmPasswordInput) {
+        dangerConfirmPasswordInput.select();
+        dangerConfirmPasswordInput.focus();
+      }
+      return;
+    }
+
+    const actionToRun = pendingDangerAction;
+    closeDangerPasswordModal(true, false);
+    if (window.history.state && window.history.state.adminModal === 'danger-password') {
+      isHandlingPopState = true;
+      window.history.back();
+      setTimeout(() => {
+        isHandlingPopState = false;
+      }, 0);
+    }
+
+    if (!actionToRun) return;
+
+    if (actionToRun.type === 'single') {
+      const { username, name } = actionToRun;
+      const labelName = name || `@${username}`;
+      await runBackgroundTask({
+        pendingText: `${labelName} 삭제 중...`,
+        doneText: `${labelName} 삭제 완료!`,
+        failText: `${labelName} 삭제에 실패했습니다.`,
+        requestPayload: {
+          action: 'deleteStudent',
+          username
+        },
+        onSuccess: () => {
+          selectedPendingUsernames.delete(String(username));
+          selectedBatchUsernames.delete(String(username));
+          if (openStickerDrawerUsername === String(username)) openStickerDrawerUsername = null;
+          if (rewardModalUsername === String(username)) closeRewardModal(true, false);
+          if (historyModalUsername === String(username)) closeHistoryModal(true, false);
+        }
+      });
+    } else if (actionToRun.type === 'all') {
+      const totalCount = pendingStudents.length + approvedStudents.length;
+      await runBackgroundTask({
+        pendingText: `전체 학생(${totalCount}명) 삭제 중...`,
+        doneText: '전체 학생 및 상품 삭제 완료!',
+        failText: '전체 학생 삭제에 실패했습니다.',
+        requestPayload: {
+          action: 'deleteAllStudents'
+        },
+        onSuccess: () => {
+          selectedPendingUsernames.clear();
+          selectedBatchUsernames.clear();
+          openStickerDrawerUsername = null;
+          closeRewardModal(true, false);
+          closeHistoryModal(true, false);
+        }
+      });
+    }
+  });
+}
 
 /* 0을 제외한 스티커 증감값 계산 헬퍼 */
 function normalizeNonZeroDelta(val, fallback = 1) {
@@ -219,7 +597,7 @@ function getStudentHistoryEntries(studentObj) {
   return [...localLogs, ...serverLogs];
 }
 
-/* 학생 히스토리 팝업 모달 제어 (아래->위 등장 / 위->아래 퇴장) */
+/* 학생 히스토리 팝업 모달 제어 */
 function openHistoryModal(username) {
   const key = String(username || '');
   if (!key || !historyModalBackdrop) return;
@@ -232,9 +610,10 @@ function openHistoryModal(username) {
   renderHistoryModal();
   historyModalBackdrop.classList.remove('hidden', 'is-closing');
   void historyModalBackdrop.offsetWidth;
+  pushModalHistoryState('history');
 }
 
-function closeHistoryModal(immediate = false) {
+function closeHistoryModal(immediate = false, syncHistory = true) {
   if (!historyModalBackdrop) {
     historyModalUsername = null;
     isClosingHistoryModal = false;
@@ -249,6 +628,7 @@ function closeHistoryModal(immediate = false) {
     isClosingHistoryModal = false;
     historyModalBackdrop.classList.remove('is-closing');
     historyModalBackdrop.classList.add('hidden');
+    if (syncHistory) syncModalHistoryBack('history');
     return;
   }
 
@@ -263,6 +643,8 @@ function closeHistoryModal(immediate = false) {
     historyModalBackdrop.classList.remove('is-closing');
     historyModalCloseTimer = null;
   }, 240);
+
+  if (syncHistory) syncModalHistoryBack('history');
 }
 
 function renderHistoryModal() {
@@ -308,18 +690,18 @@ function renderHistoryModal() {
 }
 
 if (closeHistoryModalBtn) {
-  closeHistoryModalBtn.addEventListener('click', () => closeHistoryModal(false));
+  closeHistoryModalBtn.addEventListener('click', () => closeHistoryModal(false, true));
 }
 
 if (historyModalBackdrop) {
   historyModalBackdrop.addEventListener('click', (e) => {
     if (e.target === historyModalBackdrop) {
-      closeHistoryModal(false);
+      closeHistoryModal(false, true);
     }
   });
 }
 
-/* 학생 상품 팝업 모달 제어 (아래->위 등장 / 위->아래 퇴장) */
+/* 학생 상품 팝업 모달 제어 */
 function openRewardModal(username) {
   const key = String(username || '');
   if (!key || !rewardModalBackdrop) return;
@@ -332,9 +714,10 @@ function openRewardModal(username) {
   renderRewardModal();
   rewardModalBackdrop.classList.remove('hidden', 'is-closing');
   void rewardModalBackdrop.offsetWidth;
+  pushModalHistoryState('reward');
 }
 
-function closeRewardModal(immediate = false) {
+function closeRewardModal(immediate = false, syncHistory = true) {
   if (!rewardModalBackdrop) {
     rewardModalUsername = null;
     isClosingRewardModal = false;
@@ -349,6 +732,7 @@ function closeRewardModal(immediate = false) {
     isClosingRewardModal = false;
     rewardModalBackdrop.classList.remove('is-closing');
     rewardModalBackdrop.classList.add('hidden');
+    if (syncHistory) syncModalHistoryBack('reward');
     return;
   }
 
@@ -363,6 +747,8 @@ function closeRewardModal(immediate = false) {
     rewardModalBackdrop.classList.remove('is-closing');
     rewardModalCloseTimer = null;
   }, 240);
+
+  if (syncHistory) syncModalHistoryBack('reward');
 }
 
 function renderRewardModal() {
@@ -418,25 +804,33 @@ function renderRewardModal() {
 }
 
 if (closeRewardModalBtn) {
-  closeRewardModalBtn.addEventListener('click', () => closeRewardModal(false));
+  closeRewardModalBtn.addEventListener('click', () => closeRewardModal(false, true));
 }
 
 if (rewardModalBackdrop) {
   rewardModalBackdrop.addEventListener('click', (e) => {
     if (e.target === rewardModalBackdrop) {
-      closeRewardModal(false);
+      closeRewardModal(false, true);
     }
   });
 }
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (isDangerPasswordModalOpen && !isClosingDangerPasswordModal) {
+    closeDangerPasswordModal(false, true);
+    return;
+  }
+  if (isLogoutModalOpen && !isClosingLogoutModal) {
+    closeLogoutModal(false, true);
+    return;
+  }
   if (rewardModalBackdrop && !rewardModalBackdrop.classList.contains('hidden')) {
-    closeRewardModal(false);
+    closeRewardModal(false, true);
     return;
   }
   if (historyModalBackdrop && !historyModalBackdrop.classList.contains('hidden')) {
-    closeHistoryModal(false);
+    closeHistoryModal(false, true);
   }
 });
 
@@ -1038,9 +1432,10 @@ function resetInactivityTimer() {
   }
   const nextExpiresAt = persistAdminSession(adminPassword);
   startSessionCountdown(nextExpiresAt);
+  scheduleIdleScreensaver();
 }
 
-['click', 'keydown', 'mousemove', 'touchstart'].forEach(evt => {
+['click', 'keydown', 'touchstart'].forEach(evt => {
   document.addEventListener(evt, resetInactivityTimer);
 });
 
@@ -1076,7 +1471,6 @@ async function callApi(payload) {
   }
 }
 
-/* 화면을 막지 않고 우측 상단 스택 알림바로 진행/완료(3초 후 자동 사라짐) 처리 */
 async function runBackgroundTask(options = {}) {
   const {
     pendingText = '반영 중...',
@@ -1136,7 +1530,6 @@ async function runBackgroundTask(options = {}) {
   }
 }
 
-/* 현재 열린 패널의 제목(.category-header-row)을 고정 바(#stickyTitleSlot)에 배치 */
 function syncStickyCategoryHeader(panelKey) {
   if (!stickyTitleSlot) return;
 
@@ -1156,7 +1549,6 @@ function syncStickyCategoryHeader(panelKey) {
   }
 }
 
-/* 브라우저 히스토리 & 뎁스 전환 제어 */
 function applyCategoryView(categoryKey, options = {}) {
   const {
     pushHistory = false,
@@ -1310,11 +1702,29 @@ function showCategoryHub() {
   });
 }
 
-window.addEventListener('popstate', () => {
+window.addEventListener('popstate', (e) => {
   if (!adminPassword || dashboardSection.classList.contains('hidden')) return;
 
   isHandlingPopState = true;
   try {
+    if (hasAnyOpenModal()) {
+      closeTopModalFromBackButton();
+      return;
+    }
+
+    const state = e.state;
+    if (state && state.adminDepth === 'detail' && state.category) {
+      applyCategoryView(state.category, {
+        pushHistory: false,
+        replaceHistory: false,
+        scrollTop: true,
+        direction: 'backward',
+        animateTarget: state.pendingSub ? categoryPanels.pending : categoryPanels[state.category],
+        pendingSub: Boolean(state.pendingSub)
+      });
+      return;
+    }
+
     if (isPendingSubView) {
       applyCategoryView('students', {
         pushHistory: false,
@@ -1344,7 +1754,9 @@ window.addEventListener('popstate', () => {
       });
     }
   } finally {
-    isHandlingPopState = false;
+    setTimeout(() => {
+      isHandlingPopState = false;
+    }, 0);
   }
 });
 
@@ -1396,6 +1808,9 @@ async function enterDashboardWithPassword(pw, options = {}) {
     clearAdminSession();
     clearInterval(countdownInterval);
     countdownInterval = null;
+    clearTimeout(idleTimerId);
+    idleTimerId = null;
+    hideScreensaver(true);
     updateSessionCountdownDisplay();
     animateLoginSectionIn();
     return false;
@@ -1412,6 +1827,7 @@ async function enterDashboardWithPassword(pw, options = {}) {
   applyCategoryView(null, { pushHistory: false, scrollTop: true });
   playLoginStaggerAnimation();
   startSessionCountdown(expiresAt);
+  scheduleIdleScreensaver();
   requestAnimationFrame(updateMarqueeOverflow);
 
   if (isFreshLogin) {
@@ -1451,12 +1867,17 @@ if (loginForm) {
 function logout(msg, options = {}) {
   const { skipConfirm = false } = options;
   if (!skipConfirm && adminPassword && !dashboardSection.classList.contains('hidden')) {
-    const confirmed = confirm('정말 로그아웃 하시겠습니까?');
-    if (!confirmed) return;
+    openLogoutModal(msg || '');
+    return;
   }
 
-  closeHistoryModal(true);
-  closeRewardModal(true);
+  closeHistoryModal(true, false);
+  closeRewardModal(true, false);
+  closeLogoutModal(true, false);
+  closeDangerPasswordModal(true, false);
+  clearTimeout(idleTimerId);
+  idleTimerId = null;
+  hideScreensaver(true);
   hideLoadingScreen();
   setLoginSubmitting(false);
   clearAdminSession();
@@ -1592,7 +2013,6 @@ function formatDeltaValue(raw) {
   return str || '+1';
 }
 
-/* 스티커 상품 설정 */
 function renderMilestoneInputs() {
   if (!rewardInputsContainer) return;
   const maxMilestone = Math.max(10, Math.ceil(goalCount / 10) * 10);
@@ -1683,7 +2103,6 @@ if (rewardsForm) {
   });
 }
 
-/* 스티커 TIP! 관리 */
 function renderTips() {
   if (tipsCount) tipsCount.textContent = stickerTips.length;
   if (!tipsList) return;
@@ -1997,7 +2416,6 @@ function renderPendingList() {
   });
 }
 
-/* 승인된 학생의 스티커 변경 패널, 상품 팝업 & 히스토리 팝업 인터랙션 */
 window.toggleStickerDrawer = function(username) {
   const key = String(username || '');
   openStickerDrawerUsername = openStickerDrawerUsername === key ? null : key;
@@ -2213,7 +2631,6 @@ function renderApprovedList() {
   });
 }
 
-/* 1. 학생 관련 & 3. Danger Zone 렌더링 */
 function renderAll() {
   if (pendingCount) pendingCount.textContent = `${pendingStudents.length}명`;
   if (pendingDetailCount) pendingDetailCount.textContent = `${pendingStudents.length}명`;
@@ -2290,55 +2707,24 @@ window.toggleStudentRewardStatus = async function(username, name, milestone, tar
   });
 };
 
-window.removeStudent = async function(username, name) {
-  const labelName = name || `@${username}`;
-  if (!confirm(`'${labelName}'(@${username}) 학생과 보유한 스티커·상품 내역을 완전히 삭제할까요?`)) return;
-
-  await runBackgroundTask({
-    pendingText: `${labelName} 삭제 중...`,
-    doneText: `${labelName} 삭제 완료!`,
-    failText: `${labelName} 삭제에 실패했습니다.`,
-    requestPayload: {
-      action: 'deleteStudent',
-      username
-    },
-    onSuccess: () => {
-      selectedPendingUsernames.delete(String(username));
-      selectedBatchUsernames.delete(String(username));
-      if (openStickerDrawerUsername === String(username)) openStickerDrawerUsername = null;
-      if (rewardModalUsername === String(username)) closeRewardModal(true);
-      if (historyModalUsername === String(username)) closeHistoryModal(true);
-    }
+window.removeStudent = function(username, name) {
+  openDangerPasswordModal({
+    type: 'single',
+    username: String(username || ''),
+    name: String(name || '')
   });
 };
 
 if (deleteAllStudentsBtn) {
-  deleteAllStudentsBtn.addEventListener('click', async () => {
+  deleteAllStudentsBtn.addEventListener('click', () => {
     const totalCount = pendingStudents.length + approvedStudents.length;
     if (totalCount === 0) {
       alert('삭제할 학생이 없습니다.');
       return;
     }
-    const firstConfirm = confirm(`정말로 모든 학생(${totalCount}명)과 보유 스티커, 상품, 기록을 모두 삭제할까요?`);
-    if (!firstConfirm) return;
-
-    const secondConfirm = confirm('이 작업은 되돌릴 수 없습니다. 전체 삭제를 진행합니다.');
-    if (!secondConfirm) return;
-
-    await runBackgroundTask({
-      pendingText: `전체 학생(${totalCount}명) 삭제 중...`,
-      doneText: '전체 학생 및 상품 삭제 완료!',
-      failText: '전체 학생 삭제에 실패했습니다.',
-      requestPayload: {
-        action: 'deleteAllStudents'
-      },
-      onSuccess: () => {
-        selectedPendingUsernames.clear();
-        selectedBatchUsernames.clear();
-        openStickerDrawerUsername = null;
-        closeRewardModal(true);
-        closeHistoryModal(true);
-      }
+    openDangerPasswordModal({
+      type: 'all',
+      totalCount
     });
   });
 }
@@ -2371,7 +2757,6 @@ function escapeJs(str) {
   return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
-/* 새로고침 시 1시간 이내 유효한 세션이면 자동 복원 */
 (async function restoreSessionOnLoad() {
   const existingSession = readValidAdminSession();
   if (!existingSession) return;
