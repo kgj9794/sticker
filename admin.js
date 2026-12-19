@@ -13,6 +13,8 @@ const DEFAULT_REASON_FALLBACK = ['발표 참여', '과제 제출', '도움 주�
 const CUSTOM_REASON_OPTION = '기타';
 const IDLE_SCREENSAVER_MS = 60 * 1000; // 1분 무동작 화면 보호기
 const SCREENSAVER_FADE_MS = 60 * 1000; // 1분 스르륵 전환
+const MARQUEE_GAP_PX = 28;
+const MARQUEE_SPEED_PX_PER_SEC = 42;
 
 let adminPassword = '';
 let sessionExpiresAt = 0;
@@ -30,6 +32,7 @@ let lastAdminRefreshedAt = '';
 let countdownInterval = null;
 let isSavingGoal = false;
 let isBulkPendingRunning = false;
+let marqueeResizeObserver = null;
 
 // 1분 무동작 화면 보호기 상태
 let idleTimerId = null;
@@ -119,7 +122,6 @@ const hubGoalSummary = document.getElementById('hubGoalSummary');
 
 const adminLastRefreshedWrap = document.getElementById('adminLastRefreshedWrap');
 const adminLastRefreshedTime = document.getElementById('adminLastRefreshedTime');
-const adminLastRefreshedClone = adminLastRefreshedWrap ? adminLastRefreshedWrap.querySelector('.marquee-clone') : null;
 const goalForm = document.getElementById('goalForm');
 const goalInput = document.getElementById('goalInput');
 const rewardsForm = document.getElementById('rewardsForm');
@@ -198,47 +200,102 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-/* 공용 마퀴 효과 갱신 */
+/* 통합 마퀴 효과 갱신 (#adminLastRefreshedWrap 기준 동일 동작 + 리렌더링/리사이즈 연속성 보완) */
+function hashMarqueeSeed(str) {
+  let h = 2166136261;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
 function setMarqueeText(wrapEl, textVal) {
   if (!wrapEl) return;
-  const mainSpan = wrapEl.querySelector('.ui-marquee-text:not(.ui-marquee-clone)');
-  const cloneSpan = wrapEl.querySelector('.ui-marquee-clone');
+  const mainSpan = wrapEl.querySelector('.marquee-text:not(.marquee-clone)');
+  const cloneSpan = wrapEl.querySelector('.marquee-clone');
   const safeText = String(textVal ?? '');
   if (mainSpan) mainSpan.textContent = safeText;
   if (cloneSpan) cloneSpan.textContent = safeText;
-  requestAnimationFrame(() => updateSingleMarquee(wrapEl));
+  wrapEl.dataset.marqueeText = safeText;
+  requestAnimationFrame(() => updateMarqueeViewport(wrapEl));
 }
 
-function updateSingleMarquee(wrapEl) {
+function updateMarqueeViewport(wrapEl) {
   if (!wrapEl) return;
-  const track = wrapEl.querySelector('.ui-marquee-track');
-  const mainSpan = wrapEl.querySelector('.ui-marquee-text:not(.ui-marquee-clone)');
+  const track = wrapEl.querySelector('.marquee-track');
+  const mainSpan = wrapEl.querySelector('.marquee-text:not(.marquee-clone)');
+  const cloneSpan = wrapEl.querySelector('.marquee-clone');
   if (!track || !mainSpan) return;
 
-  wrapEl.classList.remove('is-marquee');
-  track.style.removeProperty('--marquee-distance');
-  track.style.removeProperty('--marquee-duration');
+  const currentText = String(wrapEl.dataset.marqueeText ?? mainSpan.textContent ?? '');
+  if (cloneSpan && cloneSpan.textContent !== currentText) {
+    cloneSpan.textContent = currentText;
+  }
 
-  if (wrapEl.offsetParent === null) return;
+  if (dashboardSection && dashboardSection.classList.contains('hidden')) {
+    wrapEl.classList.remove('is-marquee');
+    return;
+  }
 
-  const viewportWidth = wrapEl.clientWidth;
+  const rect = wrapEl.getBoundingClientRect();
+  const viewportWidth = rect.width || wrapEl.clientWidth;
   const textWidth = mainSpan.scrollWidth;
 
-  if (viewportWidth > 0 && textWidth > viewportWidth + 2) {
-    const gapPx = 24;
-    const distance = textWidth + gapPx;
-    const durationSec = Math.max(4.5, Math.min(18, distance / 42));
-    track.style.setProperty('--marquee-distance', `${distance}px`);
-    track.style.setProperty('--marquee-duration', `${durationSec.toFixed(2)}s`);
-    wrapEl.classList.add('is-marquee');
+  if (viewportWidth <= 0 || textWidth <= 0) {
+    return;
+  }
+
+  if (textWidth > viewportWidth + 2) {
+    const distance = textWidth + MARQUEE_GAP_PX;
+    const durationSec = Math.max(4.5, Math.min(24, distance / MARQUEE_SPEED_PX_PER_SEC));
+    const seed = hashMarqueeSeed(currentText);
+    const phaseOffsetSec = -((seed % 1000) / 1000) * durationSec;
+
+    const prevDistance = track.style.getPropertyValue('--marquee-distance');
+    const prevDuration = track.style.getPropertyValue('--marquee-duration');
+    const nextDistance = `${distance}px`;
+    const nextDuration = `${durationSec.toFixed(2)}s`;
+
+    track.style.setProperty('--marquee-distance', nextDistance);
+    track.style.setProperty('--marquee-duration', nextDuration);
+    track.style.setProperty('--marquee-delay', `${phaseOffsetSec.toFixed(2)}s`);
+
+    if (!wrapEl.classList.contains('is-marquee') || prevDistance !== nextDistance || prevDuration !== nextDuration) {
+      wrapEl.classList.remove('is-marquee');
+      void track.offsetWidth;
+      wrapEl.classList.add('is-marquee');
+    }
+  } else {
+    wrapEl.classList.remove('is-marquee');
+    track.style.removeProperty('--marquee-distance');
+    track.style.removeProperty('--marquee-duration');
+    track.style.removeProperty('--marquee-delay');
   }
 }
 
-function updateAllUiMarquees() {
-  document.querySelectorAll('.ui-marquee-wrap').forEach((wrapEl) => {
-    updateSingleMarquee(wrapEl);
+function observeAllMarquees() {
+  if (typeof ResizeObserver === 'undefined') return;
+  if (!marqueeResizeObserver) {
+    marqueeResizeObserver = new ResizeObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.target && entry.target.classList.contains('marquee-viewport')) {
+          updateMarqueeViewport(entry.target);
+        }
+      });
+    });
+  }
+  document.querySelectorAll('.marquee-viewport').forEach((el) => {
+    marqueeResizeObserver.observe(el);
   });
-  updateMarqueeOverflow();
+}
+
+function updateAllMarquees() {
+  observeAllMarquees();
+  document.querySelectorAll('.marquee-viewport').forEach((wrapEl) => {
+    updateMarqueeViewport(wrapEl);
+  });
 }
 
 /* 1분 무동작 화면 보호기 제어 (1분 스르륵 전환) */
@@ -364,7 +421,7 @@ function openLogoutModal(msg = '') {
   logoutModalBackdrop.classList.remove('hidden', 'is-closing');
   void logoutModalBackdrop.offsetWidth;
   pushModalHistoryState('logout');
-  requestAnimationFrame(updateAllUiMarquees);
+  requestAnimationFrame(updateAllMarquees);
 }
 
 function closeLogoutModal(immediate = false, syncHistory = true) {
@@ -453,7 +510,7 @@ function openDangerPasswordModal(actionSpec) {
   dangerPasswordModalBackdrop.classList.remove('hidden', 'is-closing');
   void dangerPasswordModalBackdrop.offsetWidth;
   pushModalHistoryState('danger-password');
-  requestAnimationFrame(updateAllUiMarquees);
+  requestAnimationFrame(updateAllMarquees);
 
   setTimeout(() => {
     if (dangerConfirmPasswordInput) dangerConfirmPasswordInput.focus();
@@ -794,14 +851,8 @@ function getStudentHistoryEntries(studentObj) {
   const serverLogs = directRaw.length > 0 ? directRaw : mappedRaw;
   const localLogs = (localHistoryByStudent.get(uname) || []).map(normalizeHistoryEntry).filter(Boolean);
 
-  const merged = [...localLogs, ...serverLogs];
-  const seen = new Set();
-  return merged.filter(entry => {
-    const sig = `${entry.delta}|${entry.reason}|${entry.time}`;
-    if (seen.has(sig)) return false;
-    seen.add(sig);
-    return true;
-  });
+  // 같은 시간·사유·수량이라도 하나만 남기지 않고 모든 항목을 그대로 반환
+  return [...localLogs, ...serverLogs];
 }
 
 /* 학생 히스토리 팝업 모달 제어 */
@@ -884,10 +935,10 @@ function renderHistoryModal() {
           <div class="history-log-item">
             <div class="history-log-main">
               <span class="history-delta-tag ${dClass}">${escapeHtml(dText)}</span>
-              <span class="history-reason-text ui-marquee-wrap" data-marquee="true">
-                <span class="ui-marquee-track">
-                  <span class="ui-marquee-text">${escapeHtml(rText)}</span>
-                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+              <span class="history-reason-text marquee-viewport" data-marquee="true">
+                <span class="marquee-track">
+                  <span class="marquee-text">${escapeHtml(rText)}</span>
+                  <span class="marquee-text marquee-clone" aria-hidden="true"></span>
                 </span>
               </span>
             </div>
@@ -897,7 +948,7 @@ function renderHistoryModal() {
       }).join('')}
     </div>
   `;
-  requestAnimationFrame(updateAllUiMarquees);
+  requestAnimationFrame(updateAllMarquees);
 }
 
 if (closeHistoryModalBtn) {
@@ -997,10 +1048,10 @@ function renderRewardModal() {
         return `
           <div class="reward-chip ${isUsed ? 'is-used' : ''}">
             <div class="reward-chip-info">
-              <span class="reward-chip-label ui-marquee-wrap" data-marquee="true">
-                <span class="ui-marquee-track">
-                  <span class="ui-marquee-text">${Number(r.milestone)}개 · ${escapeHtml(r.rewardTitle)}</span>
-                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+              <span class="reward-chip-label marquee-viewport" data-marquee="true">
+                <span class="marquee-track">
+                  <span class="marquee-text">${Number(r.milestone)}개 · ${escapeHtml(r.rewardTitle)}</span>
+                  <span class="marquee-text marquee-clone" aria-hidden="true"></span>
                 </span>
               </span>
               <span class="reward-chip-state">[${stateText}]</span>
@@ -1015,7 +1066,7 @@ function renderRewardModal() {
       }).join('')}
     </div>
   `;
-  requestAnimationFrame(updateAllUiMarquees);
+  requestAnimationFrame(updateAllMarquees);
 }
 
 if (closeRewardModalBtn) {
@@ -1447,41 +1498,15 @@ window.addEventListener('scroll', () => {
 
 function setLastRefreshedTimeText(timeText) {
   const safeText = timeText || '-';
-  if (adminLastRefreshedTime) {
+  if (adminLastRefreshedWrap) {
+    setMarqueeText(adminLastRefreshedWrap, safeText);
+  } else if (adminLastRefreshedTime) {
     adminLastRefreshedTime.textContent = safeText;
-  }
-  if (adminLastRefreshedClone) {
-    adminLastRefreshedClone.textContent = safeText;
-  }
-  requestAnimationFrame(updateMarqueeOverflow);
-}
-
-function updateMarqueeOverflow() {
-  if (!adminLastRefreshedWrap || !adminLastRefreshedTime) return;
-  const track = adminLastRefreshedWrap.querySelector('.marquee-track');
-  if (!track) return;
-
-  adminLastRefreshedWrap.classList.remove('is-marquee');
-  track.style.removeProperty('--marquee-distance');
-  track.style.removeProperty('--marquee-duration');
-
-  if (dashboardSection && dashboardSection.classList.contains('hidden')) return;
-
-  const viewportWidth = adminLastRefreshedWrap.clientWidth;
-  const textWidth = adminLastRefreshedTime.scrollWidth;
-
-  if (viewportWidth > 0 && textWidth > viewportWidth + 2) {
-    const gapPx = 28;
-    const distance = textWidth + gapPx;
-    const durationSec = Math.max(4.5, Math.min(18, distance / 42));
-    track.style.setProperty('--marquee-distance', `${distance}px`);
-    track.style.setProperty('--marquee-duration', `${durationSec.toFixed(2)}s`);
-    adminLastRefreshedWrap.classList.add('is-marquee');
   }
 }
 
 window.addEventListener('resize', () => {
-  requestAnimationFrame(updateAllUiMarquees);
+  requestAnimationFrame(updateAllMarquees);
 });
 
 function normalizeGoalValue(val) {
@@ -1497,8 +1522,10 @@ function syncGoalSelectValue(val) {
   goalInput.value = String(normalized);
 }
 
-function persistAdminSession(pw) {
-  const expiresAt = Date.now() + SESSION_DURATION_MS;
+function persistAdminSession(pw, explicitExpiresAt = null) {
+  const expiresAt = explicitExpiresAt && Number(explicitExpiresAt) > Date.now()
+    ? Number(explicitExpiresAt)
+    : (Date.now() + SESSION_DURATION_MS);
   sessionExpiresAt = expiresAt;
   try {
     sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
@@ -1892,7 +1919,7 @@ function applyCategoryView(categoryKey, options = {}) {
     if (scrollTop) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-    requestAnimationFrame(updateAllUiMarquees);
+    requestAnimationFrame(updateAllMarquees);
     return;
   }
 
@@ -1937,7 +1964,7 @@ function applyCategoryView(categoryKey, options = {}) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   requestAnimationFrame(() => {
-    updateAllUiMarquees();
+    updateAllMarquees();
     syncCategoryHeaderByScroll();
   });
 }
@@ -2099,6 +2126,11 @@ async function enterDashboardWithPassword(pw, options = {}) {
   adminPassword = pw;
   if (passwordInput) passwordInput.value = '';
 
+  const expiresAt = isFreshLogin
+    ? persistAdminSession(pw)
+    : persistAdminSession(pw, presetExpiresAt);
+  sessionExpiresAt = expiresAt;
+
   if (isFreshLogin) {
     await animateLoginSectionOut();
   } else if (loginSection) {
@@ -2108,7 +2140,7 @@ async function enterDashboardWithPassword(pw, options = {}) {
   showLoadingScreen();
 
   const loaded = await loadAdminData({ silent: true });
-  if (!loaded) {
+  if (!loaded && isFreshLogin) {
     if (dashboardSection) dashboardSection.classList.add('hidden');
     adminPassword = '';
     clearAdminSession();
@@ -2122,22 +2154,18 @@ async function enterDashboardWithPassword(pw, options = {}) {
     return false;
   }
 
-  const expiresAt = isFreshLogin
-    ? persistAdminSession(pw)
-    : (presetExpiresAt && Number(presetExpiresAt) > Date.now()
-        ? Number(presetExpiresAt)
-        : persistAdminSession(pw));
-  sessionExpiresAt = expiresAt;
   if (dashboardSection) dashboardSection.classList.remove('hidden');
   window.history.replaceState({ adminDepth: 'hub', category: null, pendingSub: false }, '', '#menu');
   applyCategoryView(null, { pushHistory: false, scrollTop: true });
   playLoginStaggerAnimation();
   startSessionCountdown(expiresAt);
   scheduleIdleScreensaver();
-  requestAnimationFrame(updateAllUiMarquees);
+  requestAnimationFrame(updateAllMarquees);
 
   if (isFreshLogin) {
     showToast('환영해요~ 수아쌤!', TOAST_DURATION_MS);
+  } else if (!loaded) {
+    showToast('일시적 통신 지연으로 일부 데이터를 불러오지 못했습니다. 새로고침을 눌러주세요.', TOAST_DURATION_MS);
   }
   return true;
 }
@@ -2758,24 +2786,24 @@ function renderPendingList() {
             onchange="togglePendingStudentSelect('${escapeJs(uname)}', this.checked)"
           />
           <span class="item-title-line">
-            <span class="item-name ui-marquee-wrap" data-marquee="true">
-              <span class="ui-marquee-track">
-                <span class="ui-marquee-text">${escapeHtml(s.name)}</span>
-                <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            <span class="item-name marquee-viewport" data-marquee="true">
+              <span class="marquee-track">
+                <span class="marquee-text">${escapeHtml(s.name)}</span>
+                <span class="marquee-text marquee-clone" aria-hidden="true"></span>
               </span>
             </span>
-            <span class="item-id ui-marquee-wrap" data-marquee="true">
-              <span class="ui-marquee-track">
-                <span class="ui-marquee-text">@${escapeHtml(uname)}</span>
-                <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            <span class="item-id marquee-viewport" data-marquee="true">
+              <span class="marquee-track">
+                <span class="marquee-text">@${escapeHtml(uname)}</span>
+                <span class="marquee-text marquee-clone" aria-hidden="true"></span>
               </span>
             </span>
           </span>
         </label>
-        <span class="item-sub ui-marquee-wrap" data-marquee="true">
-          <span class="ui-marquee-track">
-            <span class="ui-marquee-text">신청일: ${escapeHtml(s.createdAt || '-')}</span>
-            <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+        <span class="item-sub marquee-viewport" data-marquee="true">
+          <span class="marquee-track">
+            <span class="marquee-text">신청일: ${escapeHtml(s.createdAt || '-')}</span>
+            <span class="marquee-text marquee-clone" aria-hidden="true"></span>
           </span>
         </span>
       </div>
@@ -2787,7 +2815,7 @@ function renderPendingList() {
     pendingList.appendChild(row);
   });
 
-  requestAnimationFrame(updateAllUiMarquees);
+  requestAnimationFrame(updateAllMarquees);
 }
 
 window.decideApproval = async function(username, displayName, decision) {
@@ -2859,19 +2887,19 @@ function renderApprovedList() {
           ` : ''}
           <div class="item-meta">
             <div class="item-title-line">
-              <span class="item-name ui-marquee-wrap" data-marquee="true">
-                <span class="ui-marquee-track">
-                  <span class="ui-marquee-text">${escapeHtml(displayName)}</span>
-                  <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+              <span class="item-name marquee-viewport" data-marquee="true">
+                <span class="marquee-track">
+                  <span class="marquee-text">${escapeHtml(displayName)}</span>
+                  <span class="marquee-text marquee-clone" aria-hidden="true"></span>
                 </span>
               </span>
               <span class="sticker-badge">${Number(s.stickers)}개</span>
               <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
             </div>
-            <span class="item-sub ui-marquee-wrap" data-marquee="true">
-              <span class="ui-marquee-track">
-                <span class="ui-marquee-text">@${escapeHtml(uname)} · 최근 변동: ${escapeHtml(s.updatedAt || '-')}</span>
-                <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+            <span class="item-sub marquee-viewport" data-marquee="true">
+              <span class="marquee-track">
+                <span class="marquee-text">@${escapeHtml(uname)} · 최근 변동: ${escapeHtml(s.updatedAt || '-')}</span>
+                <span class="marquee-text marquee-clone" aria-hidden="true"></span>
               </span>
             </span>
           </div>
@@ -2987,7 +3015,7 @@ function renderApprovedList() {
     );
   });
 
-  requestAnimationFrame(updateAllUiMarquees);
+  requestAnimationFrame(updateAllMarquees);
 }
 
 window.toggleStickerDrawer = function(username) {
@@ -3111,18 +3139,18 @@ function renderDangerList() {
     row.innerHTML = `
       <div class="item-meta">
         <div class="item-title-line">
-          <span class="item-name ui-marquee-wrap" data-marquee="true">
-            <span class="ui-marquee-track">
-              <span class="ui-marquee-text">${escapeHtml(s.name)}</span>
-              <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+          <span class="item-name marquee-viewport" data-marquee="true">
+            <span class="marquee-track">
+              <span class="marquee-text">${escapeHtml(s.name)}</span>
+              <span class="marquee-text marquee-clone" aria-hidden="true"></span>
             </span>
           </span>
           <span class="sticker-badge">${statusBadge}</span>
         </div>
-        <span class="item-sub ui-marquee-wrap" data-marquee="true">
-          <span class="ui-marquee-track">
-            <span class="ui-marquee-text">@${escapeHtml(s.username)}</span>
-            <span class="ui-marquee-text ui-marquee-clone" aria-hidden="true"></span>
+        <span class="item-sub marquee-viewport" data-marquee="true">
+          <span class="marquee-track">
+            <span class="marquee-text">@${escapeHtml(s.username)}</span>
+            <span class="marquee-text marquee-clone" aria-hidden="true"></span>
           </span>
         </span>
       </div>
@@ -3133,7 +3161,7 @@ function renderDangerList() {
     dangerStudentList.appendChild(row);
   });
 
-  requestAnimationFrame(updateAllUiMarquees);
+  requestAnimationFrame(updateAllMarquees);
 }
 
 window.confirmDeleteSingleStudent = function(username, displayName) {
@@ -3191,6 +3219,6 @@ function escapeJs(str) {
     hideLoadingScreen();
   } else {
     updateSessionCountdownDisplay();
-    requestAnimationFrame(updateAllUiMarquees);
+    requestAnimationFrame(updateAllMarquees);
   }
 })();
