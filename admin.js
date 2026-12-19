@@ -195,6 +195,31 @@ const closeRewardModalBtn = document.getElementById('closeRewardModalBtn');
 
 const toast = document.getElementById('toast');
 
+function getTipsEarnAndRevokeCounts() {
+  let earnCount = 0;
+  let revokeCount = 0;
+
+  (Array.isArray(stickerTips) ? stickerTips : []).forEach((tip) => {
+    if (!tip || tip.isDeleted) return;
+    const rawDelta = String(tip.delta || '').trim();
+    const numericVal = Number(rawDelta);
+
+    if (rawDelta.startsWith('+') || (Number.isFinite(numericVal) && numericVal > 0)) {
+      earnCount += 1;
+    } else if (rawDelta.startsWith('-') || (Number.isFinite(numericVal) && numericVal < 0)) {
+      revokeCount += 1;
+    }
+  });
+
+  return { earnCount, revokeCount };
+}
+
+function updateTipsCountDisplay() {
+  if (!tipsCount) return;
+  const { earnCount, revokeCount } = getTipsEarnAndRevokeCounts();
+  tipsCount.textContent = `획득 항목 ${earnCount}개 / 회수 항목 ${revokeCount}개`;
+}
+
 function createPencilIconSvg() {
   return `
     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -376,7 +401,11 @@ function setMarqueeText(wrapEl, textVal) {
   const mainSpan = wrapEl.querySelector('.marquee-text:not(.marquee-clone)');
   const cloneSpan = wrapEl.querySelector('.marquee-clone');
   const safeText = String(textVal ?? '');
-  if (mainSpan) mainSpan.textContent = safeText;
+  if (mainSpan) {
+    mainSpan.textContent = safeText;
+  } else if (!wrapEl.querySelector('.marquee-track')) {
+    wrapEl.textContent = safeText;
+  }
   if (cloneSpan) cloneSpan.textContent = safeText;
   wrapEl.dataset.marqueeText = safeText;
   requestAnimationFrame(() => updateMarqueeViewport(wrapEl));
@@ -1784,7 +1813,9 @@ function syncHubSummary() {
   if (hubPendingSummary) hubPendingSummary.textContent = `${pendingStudents.length}명`;
   if (hubApprovedSummary) hubApprovedSummary.textContent = `${approvedStudents.length}명`;
   if (hubTipsSummary) hubTipsSummary.textContent = `${activeTipsCount}개`;
-  if (hubGoalSummary) hubGoalSummary.textContent = `${goalCount}개`;
+  if (hubGoalSummary) {
+    setMarqueeText(hubGoalSummary, `${goalCount}개`);
+  }
 }
 
 function animateLoginSectionOut() {
@@ -2699,8 +2730,7 @@ window.stepTipItemDelta = function(index, direction) {
 function renderTips() {
   ensureTipsCardPencilButton();
   ensureTipsAddBoxStructure();
-  const activeTipsCount = stickerTips.filter(t => !t.isDeleted).length;
-  if (tipsCount) tipsCount.textContent = activeTipsCount;
+  updateTipsCountDisplay();
   if (!tipsList) return;
   tipsList.innerHTML = '';
 
@@ -2762,6 +2792,7 @@ window.updateTipDraft = function(index, field, value) {
     stickerTips[index].text = String(value || '');
   } else if (field === 'delta') {
     stickerTips[index].delta = formatDeltaValue(value);
+    updateTipsCountDisplay();
   }
 };
 
