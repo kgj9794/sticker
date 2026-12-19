@@ -1994,10 +1994,10 @@ input:focus, select:focus {
 
 .history-log-item {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 12px;
   border-radius: 12px;
   background: var(--pink-bg);
   border: 1.5px solid var(--pink-main);
@@ -2010,7 +2010,7 @@ input:focus, select:focus {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  flex: 1;
+  width: 100%;
 }
 
 .history-delta-tag {
@@ -2042,7 +2042,7 @@ input:focus, select:focus {
 .history-time-text {
   font-size: 0.75rem;
   color: var(--text-muted);
-  flex-shrink: 0;
+  line-height: 1.35;
   white-space: nowrap;
 }
 
@@ -2060,6 +2060,19 @@ input:focus, select:focus {
   gap: 6px;
   flex-wrap: wrap;
   min-width: 0;
+}
+
+.item-title-line > .item-name.marquee-viewport {
+  width: auto;
+  flex: 0 1 auto;
+}
+
+.student-badges-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .item-name {
@@ -2334,6 +2347,21 @@ input:focus, select:focus {
 
 /* 모바일(600px 미만) 버튼·컨트롤 오른쪽 넘침 정밀 보정 */
 @media (max-width: 599px) {
+  .item-title-line {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .item-title-line > .item-name.marquee-viewport {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .student-badges-inline {
+    width: 100%;
+  }
+
   .admin-header {
     padding: env(safe-area-inset-top) 8px 0;
   }
@@ -2386,7 +2414,7 @@ input:focus, select:focus {
   .btn-danger-solid {
     width: 100%;
     text-align: center;
-    white-space: normal;
+    white: normal;
   }
 }
 
