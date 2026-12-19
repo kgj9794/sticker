@@ -25,6 +25,7 @@ let approvedStudents = [];
 let selectedPendingUsernames = new Set();
 let pendingSearchQuery = '';
 let approvedSearchQuery = '';
+let dangerSearchQuery = '';
 let stickerTips = [];
 let isTipsEditMode = false;
 let tipsDraftSnapshot = null;
@@ -52,7 +53,6 @@ let rewardModalUsername = null;
 let isClosingRewardModal = false;
 let rewardModalCloseTimer = null;
 const stickerDraftByStudent = new Map();
-const localHistoryByStudent = new Map();
 const serverHistoryByStudent = new Map();
 
 // 로그아웃 확인 팝업 상태
@@ -165,6 +165,7 @@ const batchDeltaValueText = document.getElementById('batchDeltaValueText');
 const batchDeltaPlusBtn = document.getElementById('batchDeltaPlusBtn');
 const applyBatchStickerBtn = document.getElementById('applyBatchStickerBtn');
 
+const dangerSearchInput = document.getElementById('dangerSearchInput');
 const dangerStudentList = document.getElementById('dangerStudentList');
 const deleteAllStudentsBtn = document.getElementById('deleteAllStudentsBtn');
 
@@ -194,6 +195,15 @@ const rewardModalBody = document.getElementById('rewardModalBody');
 const closeRewardModalBtn = document.getElementById('closeRewardModalBtn');
 
 const toast = document.getElementById('toast');
+
+function getTipDirectionSign(rawDelta) {
+  const s = String(rawDelta || '').trim();
+  if (s.startsWith('-')) return -1;
+  if (s.startsWith('+')) return 1;
+  const num = Number(s);
+  if (Number.isFinite(num) && num < 0) return -1;
+  return 1;
+}
 
 function getTipsEarnAndRevokeCounts() {
   let earnCount = 0;
@@ -804,7 +814,6 @@ if (dangerPasswordForm) {
           selectedPendingUsernames.delete(String(username));
           selectedBatchUsernames.delete(String(username));
           serverHistoryByStudent.delete(String(username));
-          localHistoryByStudent.delete(String(username));
           if (openStickerDrawerUsername === String(username)) openStickerDrawerUsername = null;
           if (rewardModalUsername === String(username)) closeRewardModal(true, false);
           if (historyModalUsername === String(username)) closeHistoryModal(true, false);
@@ -823,7 +832,6 @@ if (dangerPasswordForm) {
           selectedPendingUsernames.clear();
           selectedBatchUsernames.clear();
           serverHistoryByStudent.clear();
-          localHistoryByStudent.clear();
           openStickerDrawerUsername = null;
           closeRewardModal(true, false);
           closeHistoryModal(true, false);
@@ -910,7 +918,7 @@ function getStickerDraft(username) {
   return draft;
 }
 
-/* DB 히스토리 데이터 정규화 및 수집 */
+/* DB 히스토리 데이터 정규화 및 수집 (최신 DB 기준) */
 function extractRawArrayFromCandidates(candidates) {
   if (!Array.isArray(candidates)) return [];
   for (let i = 0; i < candidates.length; i++) {
@@ -1053,11 +1061,8 @@ function getStudentHistoryEntries(studentObj) {
     studentObj && studentObj.items
   ]).map(normalizeHistoryEntry).filter(Boolean);
 
-  const mappedRaw = serverHistoryByStudent.get(uname) || [];
-  const serverLogs = directRaw.length > 0 ? directRaw : mappedRaw;
-  const localLogs = (localHistoryByStudent.get(uname) || []).map(normalizeHistoryEntry).filter(Boolean);
-
-  return [...localLogs, ...serverLogs];
+  if (directRaw.length > 0) return directRaw;
+  return serverHistoryByStudent.get(uname) || [];
 }
 
 /* 학생 히스토리 팝업 모달 제어 */
@@ -1522,14 +1527,6 @@ if (applyBatchStickerBtn) {
         }
 
         successCount += 1;
-        const normKey = String(uname || '').trim().toLowerCase();
-        const prev = localHistoryByStudent.get(normKey) || [];
-        prev.unshift({
-          delta,
-          reason,
-          time: formatNowKorean()
-        });
-        localHistoryByStudent.set(normKey, prev);
         selectedBatchUsernames.delete(uname);
       }
 
@@ -2432,7 +2429,6 @@ function logout(msg, options = {}) {
   selectedPendingUsernames.clear();
   selectedBatchUsernames.clear();
   serverHistoryByStudent.clear();
-  localHistoryByStudent.clear();
   isBatchStickerOpen = false;
   isTipsEditMode = false;
   tipsDraftSnapshot = null;
@@ -2440,9 +2436,11 @@ function logout(msg, options = {}) {
   rewardsDraftSnapshot = {};
   pendingSearchQuery = '';
   approvedSearchQuery = '';
+  dangerSearchQuery = '';
   openStickerDrawerUsername = null;
   if (pendingSearchInput) pendingSearchInput.value = '';
   if (approvedSearchInput) approvedSearchInput.value = '';
+  if (dangerSearchInput) dangerSearchInput.value = '';
   activeCategory = null;
   isPendingSubView = false;
   setCategoryHeaderFaded(false);
@@ -2727,6 +2725,20 @@ window.stepTipItemDelta = function(index, direction) {
   renderTips();
 };
 
+function insertNewTipAtGroupBottom(newTipItem) {
+  const sign = getTipDirectionSign(newTipItem.delta);
+  let targetInsertIdx = stickerTips.length;
+
+  for (let i = 0; i < stickerTips.length; i++) {
+    const itemSign = getTipDirectionSign(stickerTips[i] && stickerTips[i].delta);
+    if (itemSign === sign) {
+      targetInsertIdx = i + 1;
+    }
+  }
+
+  stickerTips.splice(targetInsertIdx, 0, newTipItem);
+}
+
 function renderTips() {
   ensureTipsCardPencilButton();
   ensureTipsAddBoxStructure();
@@ -2741,14 +2753,15 @@ function renderTips() {
 
   stickerTips.forEach((tip, idx) => {
     const isDeleted = Boolean(tip.isDeleted);
+    const isUnsaved = Boolean(tip.isUnsaved) && !isDeleted;
     const isEditing = isTipsEditMode && !isDeleted;
     const rowClasses = ['item-row'];
     if (isDeleted) {
       rowClasses.push('tip-deleted');
+    } else if (isUnsaved) {
+      rowClasses.push('tip-unsaved');
     } else if (isEditing) {
       rowClasses.push('tip-editing');
-    } else if (tip.isUnsaved) {
-      rowClasses.push('tip-unsaved');
     }
 
     const row = document.createElement('div');
@@ -2818,7 +2831,7 @@ if (addTipForm) {
     const delta = formatDeltaValue(newTipDelta.value);
     if (!text) return;
 
-    stickerTips.push({ text, delta, isEditing: true, isUnsaved: true, isDeleted: false });
+    insertNewTipAtGroupBottom({ text, delta, isEditing: true, isUnsaved: true, isDeleted: false });
     newTipText.value = '';
     newTipDelta.value = '+1';
     renderTips();
@@ -2879,6 +2892,17 @@ function getFilteredApprovedStudents() {
   });
 }
 
+function getFilteredDangerStudents() {
+  const allStudents = [...pendingStudents, ...approvedStudents];
+  const query = dangerSearchQuery.trim().toLowerCase();
+  if (!query) return allStudents;
+  return allStudents.filter(s => {
+    const nameMatch = String(s.name || '').toLowerCase().includes(query);
+    const idMatch = String(s.username || '').toLowerCase().includes(query);
+    return nameMatch || idMatch;
+  });
+}
+
 function syncPendingSelectionUI(filteredStudents = getFilteredPendingStudents()) {
   const selectedCount = selectedPendingUsernames.size;
   const canShowSelectAll = filteredStudents.length > 0;
@@ -2932,6 +2956,13 @@ if (approvedSearchInput) {
     approvedSearchQuery = e.target.value || '';
     syncBatchStickerUI();
     renderApprovedList();
+  });
+}
+
+if (dangerSearchInput) {
+  dangerSearchInput.addEventListener('input', (e) => {
+    dangerSearchQuery = e.target.value || '';
+    renderDangerList();
   });
 }
 
@@ -3173,7 +3204,7 @@ function renderApprovedList() {
                 </span>
               </span>
               <span class="student-badges-inline">
-                <span class="sticker-badge">${Number(s.stickers)}개</span>
+                <span class="sticker-badge">보유 스티커 ${Number(s.stickers)}개</span>
                 <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
               </span>
             </div>
@@ -3364,16 +3395,6 @@ window.applyDraftStickerChange = async function(username, displayName) {
       username,
       delta,
       reason
-    },
-    onSuccess: () => {
-      const normKey = String(username || '').trim().toLowerCase();
-      const prev = localHistoryByStudent.get(normKey) || [];
-      prev.unshift({
-        delta,
-        reason,
-        time: formatNowKorean()
-      });
-      localHistoryByStudent.set(normKey, prev);
     }
   });
 };
@@ -3413,7 +3434,13 @@ function renderDangerList() {
 
   if (deleteAllStudentsBtn) deleteAllStudentsBtn.disabled = false;
 
-  allStudents.forEach(s => {
+  const filtered = getFilteredDangerStudents();
+  if (filtered.length === 0) {
+    dangerStudentList.innerHTML = `<p class="empty-msg">'${escapeHtml(dangerSearchQuery.trim())}'에 해당하는 학생이 없습니다.</p>`;
+    return;
+  }
+
+  filtered.forEach(s => {
     const stickerCount = Number(s.stickers) || 0;
     const ownedCount = getOwnedRewardCount(s);
     const row = document.createElement('div');
@@ -3428,7 +3455,7 @@ function renderDangerList() {
             </span>
           </span>
           <span class="student-badges-inline">
-            <span class="sticker-badge">${stickerCount}개</span>
+            <span class="sticker-badge">보유 스티커 ${stickerCount}개</span>
             <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
           </span>
         </div>
@@ -3510,6 +3537,6 @@ function escapeJs(str) {
     hideLoadingScreen();
   } else {
     updateSessionCountdownDisplay();
-    requestAnimationFrame(updateAllMarquees);
+    animateLoginSectionIn();
   }
 })();
