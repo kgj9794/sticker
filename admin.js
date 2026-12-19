@@ -793,9 +793,9 @@ if (dangerPasswordForm) {
       const { username, name } = actionToRun;
       const labelName = name || `@${username}`;
       await runBackgroundTask({
-        pendingText: `${labelName} 삭제 중...`,
-        doneText: `${labelName} 삭제 완료!`,
-        failText: `${labelName} 삭제에 실패했습니다.`,
+        pendingText: `${labelName} 학생 삭제 중...`,
+        doneText: `${labelName} 학생 삭제 완료!`,
+        failText: `${labelName} 학생 삭제에 실패했습니다.`,
         requestPayload: {
           action: 'deleteStudent',
           username
@@ -3173,7 +3173,7 @@ function renderApprovedList() {
                 </span>
               </span>
               <span class="student-badges-inline">
-                <span class="sticker-badge">${Number(s.stickers)}개</span>
+                <span class="sticker-badge">보유 스티커 ${Number(s.stickers)}개</span>
                 <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
               </span>
             </div>
@@ -3428,7 +3428,7 @@ function renderDangerList() {
             </span>
           </span>
           <span class="student-badges-inline">
-            <span class="sticker-badge">${stickerCount}개</span>
+            <span class="sticker-badge">보유 스티커 ${stickerCount}개</span>
             <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
           </span>
         </div>
