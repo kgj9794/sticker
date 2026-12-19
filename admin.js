@@ -2910,7 +2910,7 @@ function renderApprovedList() {
                 </span>
               </span>
               <span class="student-badges-inline">
-                <span class="sticker-badge">${Number(s.stickers)}개</span>
+                <span class="sticker-badge">보유 스티커 ${Number(s.stickers)}개</span>
                 <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
               </span>
             </div>
@@ -3165,7 +3165,7 @@ function renderDangerList() {
             </span>
           </span>
           <span class="student-badges-inline">
-            <span class="sticker-badge">${stickerCount}개</span>
+            <span class="sticker-badge">보유 스티커 ${stickerCount}개</span>
             <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
           </span>
         </div>
