@@ -223,12 +223,12 @@ input:focus, select:focus {
   color: var(--outline-brown);
 }
 
-/* 우측 상단 스택형 진행/완료 상태 알림바 */
+/* 우측 상단 스택형 진행/완료 상태 알림바 (팝업 모달보다 최상단 노출) */
 .status-toast-stack {
   position: fixed;
   top: calc(var(--admin-header-h) + env(safe-area-inset-top) + 10px);
   right: 14px;
-  z-index: 190;
+  z-index: 250;
   width: min(350px, calc(100vw - 28px));
   display: flex;
   flex-direction: column;
@@ -1600,13 +1600,16 @@ input:focus, select:focus {
 }
 
 .pending-search-box input,
-.student-search-box input {
+.student-search-box input,
+.danger-search-box input {
   padding: 9px 12px;
   font-size: 0.92rem;
 }
 
-.student-search-box {
+.student-search-box,
+.danger-search-box {
   margin-top: 6px;
+  margin-bottom: 8px;
   min-width: 0;
 }
 
@@ -1752,10 +1755,24 @@ input:focus, select:focus {
   box-shadow: 0 3px 0 var(--ribbon-blue);
 }
 
+/* 새로 추가된 TIP 항목: 파란색 계열 배경 */
 .item-row.tip-unsaved {
-  background: #FFF9C4;
-  border-color: #FBC02D;
-  box-shadow: 0 3px 0 #F9A825;
+  background: linear-gradient(135deg, var(--ribbon-blue-soft) 0%, #D4F0FF 100%);
+  border-color: #2980B9;
+  box-shadow: 0 3px 0 #81D4FA;
+}
+
+.item-row.tip-unsaved .tip-text-input,
+.item-row.tip-unsaved .tip-delta-input {
+  background: #F4FBFF;
+  border-color: #2980B9;
+  color: var(--outline-brown);
+}
+
+.item-row.tip-unsaved .tip-delta-pill {
+  background: #E1F5FE;
+  border-color: #2980B9;
+  color: #0D47A1;
 }
 
 .item-row.tip-deleted {
@@ -2484,7 +2501,7 @@ input:focus, select:focus {
   padding: 11px 20px;
   border-radius: 999px;
   font-size: 0.88rem;
-  z-index: 240;
+  z-index: 255;
   max-width: 92vw;
   white-space: nowrap;
   overflow: hidden;
@@ -2562,7 +2579,7 @@ input:focus, select:focus {
   .btn-danger-solid {
     width: 100%;
     text-align: center;
-    white: normal;
+    white-space: normal;
   }
 }
 
