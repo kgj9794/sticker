@@ -697,6 +697,25 @@ input:focus, select:focus {
   background: var(--pink-light);
 }
 
+.btn-edit-pencil {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--ribbon-blue-soft);
+  color: var(--outline-brown);
+  border: 2px solid var(--outline-brown);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 0.84rem;
+  box-shadow: 0 2px 0 var(--outline-brown);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.btn-edit-pencil.is-active {
+  background: var(--pink-main);
+}
+
 .sky-icon-btn {
   width: 34px;
   height: 34px;
@@ -1237,6 +1256,19 @@ input:focus, select:focus {
   flex-wrap: wrap;
 }
 
+.panel-card-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.panel-card-header-row h3 {
+  margin-bottom: 0;
+}
+
 .pending-entry-card {
   width: 100%;
   background: linear-gradient(135deg, var(--pink-bg) 0%, var(--pink-light) 100%);
@@ -1349,6 +1381,16 @@ input:focus, select:focus {
   min-width: 0;
 }
 
+.reward-text-display {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--outline-brown);
+  padding: 4px 6px;
+  word-break: break-word;
+}
+
 .milestone-label {
   min-width: 64px;
   font-size: 0.95rem;
@@ -1361,12 +1403,64 @@ input:focus, select:focus {
   flex-shrink: 0;
 }
 
+/* 새 TIP 추가 영역: 기존 등록된 TIP 목록과 확실히 구분되는 영역 */
+.tip-add-box {
+  background: linear-gradient(135deg, var(--ribbon-blue-soft) 0%, #F0FAFF 100%);
+  border: 2px solid var(--outline-brown);
+  border-radius: 16px;
+  padding: 12px;
+  margin-bottom: 14px;
+  box-shadow: 0 3px 0 var(--ribbon-blue);
+  min-width: 0;
+}
+
+.tip-add-box-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.tip-add-badge {
+  display: inline-flex;
+  align-items: center;
+  background: var(--ribbon-blue);
+  color: var(--outline-brown);
+  border: 1.5px solid var(--outline-brown);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-family: 'Jua', sans-serif;
+  font-size: 0.8rem;
+}
+
+.tip-add-caption {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
 .tip-add-form {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-bottom: 14px;
   min-width: 0;
+}
+
+.tip-registered-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.tip-registered-divider::after {
+  content: '';
+  flex: 1;
+  height: 1.5px;
+  background: var(--pink-soft);
 }
 
 .tip-stepper-group {
@@ -1413,6 +1507,36 @@ input:focus, select:focus {
   width: 100%;
   max-width: 100%;
   min-width: 0;
+}
+
+.tip-readonly-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tip-readonly-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--outline-brown);
+  min-width: 0;
+  word-break: break-word;
+}
+
+.tip-delta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1.5px solid var(--outline-brown);
+  background: var(--white);
+  font-family: 'Jua', sans-serif;
+  font-size: 0.88rem;
+  color: var(--outline-brown);
+  flex-shrink: 0;
 }
 
 .tip-edit-inputs {
@@ -1602,6 +1726,12 @@ input:focus, select:focus {
   width: 100%;
   max-width: 100%;
   min-width: 0;
+}
+
+.item-row.tip-editing {
+  background: #FFFDF2;
+  border-color: var(--outline-brown);
+  box-shadow: 0 3px 0 var(--ribbon-blue);
 }
 
 .item-row.tip-unsaved {
