@@ -26,6 +26,8 @@ let selectedPendingUsernames = new Set();
 let pendingSearchQuery = '';
 let approvedSearchQuery = '';
 let stickerTips = [];
+let isRewardsEditMode = false;
+let rewardsDraftSnapshot = {};
 let goalCount = 30;
 let rewards = {};
 let lastAdminRefreshedAt = '';
@@ -190,6 +192,83 @@ const rewardModalBody = document.getElementById('rewardModalBody');
 const closeRewardModalBtn = document.getElementById('closeRewardModalBtn');
 
 const toast = document.getElementById('toast');
+
+function createPencilIconSvg() {
+  return `
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+    </svg>
+  `;
+}
+
+function ensureRewardsCardPencilButton() {
+  if (!rewardsForm) return null;
+  const card = rewardsForm.closest('.panel-card');
+  if (!card) return null;
+  const heading = card.querySelector('h3');
+  if (!heading) return null;
+
+  let headerRow = card.querySelector('.panel-card-header-row');
+  if (!headerRow) {
+    headerRow = document.createElement('div');
+    headerRow.className = 'panel-card-header-row';
+    heading.parentNode.insertBefore(headerRow, heading);
+    headerRow.appendChild(heading);
+  }
+
+  let pencilBtn = document.getElementById('toggleRewardsEditBtn');
+  if (!pencilBtn) {
+    pencilBtn = document.createElement('button');
+    pencilBtn.type = 'button';
+    pencilBtn.id = 'toggleRewardsEditBtn';
+    pencilBtn.className = 'btn-edit-pencil';
+    pencilBtn.addEventListener('click', () => {
+      if (!isRewardsEditMode) {
+        rewardsDraftSnapshot = { ...(rewards || {}) };
+        isRewardsEditMode = true;
+      } else {
+        rewardsDraftSnapshot = {};
+        isRewardsEditMode = false;
+      }
+      renderMilestoneInputs();
+    });
+    headerRow.appendChild(pencilBtn);
+  }
+
+  pencilBtn.classList.toggle('is-active', isRewardsEditMode);
+  pencilBtn.setAttribute('aria-label', isRewardsEditMode ? '보상 상품 수정 닫기' : '보상 상품 수정');
+  pencilBtn.innerHTML = isRewardsEditMode
+    ? `${createPencilIconSvg()}<span>수정 취소</span>`
+    : `${createPencilIconSvg()}<span>수정</span>`;
+  return pencilBtn;
+}
+
+function ensureTipsAddBoxStructure() {
+  if (!addTipForm) return;
+  if (!addTipForm.parentElement || !addTipForm.parentElement.classList.contains('tip-add-box')) {
+    const addBox = document.createElement('div');
+    addBox.className = 'tip-add-box';
+
+    const boxHeader = document.createElement('div');
+    boxHeader.className = 'tip-add-box-header';
+    boxHeader.innerHTML = `
+      <span class="tip-add-badge">새 TIP 추가</span>
+      <span class="tip-add-caption">기존 등록된 TIP과 구분된 새 항목 입력란</span>
+    `;
+
+    addTipForm.parentNode.insertBefore(addBox, addTipForm);
+    addBox.appendChild(boxHeader);
+    addBox.appendChild(addTipForm);
+  }
+
+  if (tipsList && tipsList.parentElement && !tipsList.parentElement.querySelector('.tip-registered-divider')) {
+    const divider = document.createElement('div');
+    divider.className = 'tip-registered-divider';
+    divider.textContent = '등록된 스티커 TIP 목록';
+    tipsList.parentNode.insertBefore(divider, tipsList);
+  }
+}
 
 /* PWA Service Worker 등록 */
 if ('serviceWorker' in navigator) {
@@ -2242,6 +2321,8 @@ function logout(msg, options = {}) {
   serverHistoryByStudent.clear();
   localHistoryByStudent.clear();
   isBatchStickerOpen = false;
+  isRewardsEditMode = false;
+  rewardsDraftSnapshot = {};
   pendingSearchQuery = '';
   approvedSearchQuery = '';
   openStickerDrawerUsername = null;
@@ -2325,6 +2406,7 @@ async function loadAdminData(options = {}) {
             .map(t => ({
               text: String(t.text || '').trim(),
               delta: formatDeltaValue(t.delta),
+              isEditing: false,
               isUnsaved: false,
               isDeleted: false
             }))
@@ -2332,6 +2414,9 @@ async function loadAdminData(options = {}) {
         : [];
       goalCount = normalizeGoalValue(res.goalCount);
       rewards = res.rewards && typeof res.rewards === 'object' ? res.rewards : {};
+      if (isRewardsEditMode) {
+        rewardsDraftSnapshot = { ...rewards };
+      }
       syncGoalSelectValue(goalCount);
 
       syncHubSummary();
@@ -2383,26 +2468,49 @@ function formatDeltaValue(raw) {
 
 function renderMilestoneInputs() {
   if (!rewardInputsContainer) return;
+  ensureRewardsCardPencilButton();
+
   const maxMilestone = Math.max(10, Math.ceil(goalCount / 10) * 10);
+  const sourceMap = isRewardsEditMode ? rewardsDraftSnapshot : rewards;
   rewardInputsContainer.innerHTML = '';
 
   for (let m = 10; m <= maxMilestone; m += 10) {
-    const currentVal = rewards[String(m)] || '';
+    const currentVal = (sourceMap && sourceMap[String(m)]) || '';
     const row = document.createElement('div');
     row.className = 'reward-input-row';
-    row.innerHTML = `
-      <span class="milestone-label">${m}개</span>
-      <input
-        type="text"
-        data-milestone="${m}"
-        value="${escapeHtml(currentVal)}"
-        placeholder="${m}개 달성 시 받을 상품 입력"
-        required
-      />
-    `;
+
+    if (isRewardsEditMode) {
+      row.innerHTML = `
+        <span class="milestone-label">${m}개</span>
+        <input
+          type="text"
+          data-milestone="${m}"
+          value="${escapeHtml(currentVal)}"
+          placeholder="${m}개 달성 시 받을 상품 입력"
+          oninput="updateRewardDraftValue(${m}, this.value)"
+          required
+        />
+      `;
+    } else {
+      const displayText = currentVal ? currentVal : '미설정';
+      row.innerHTML = `
+        <span class="milestone-label">${m}개</span>
+        <span class="reward-text-display">${escapeHtml(displayText)}</span>
+      `;
+    }
+
     rewardInputsContainer.appendChild(row);
   }
+
+  const submitBtn = rewardsForm ? rewardsForm.querySelector('button[type="submit"]') : null;
+  if (submitBtn) {
+    submitBtn.classList.toggle('hidden', !isRewardsEditMode);
+  }
 }
+
+window.updateRewardDraftValue = function(milestone, val) {
+  rewardsDraftSnapshot[String(milestone)] = String(val ?? '');
+};
 
 async function handleGoalChangeImmediate() {
   if (!goalInput || isSavingGoal) return;
@@ -2459,7 +2567,7 @@ if (rewardsForm) {
       }
     });
 
-    await runBackgroundTask({
+    const ok = await runBackgroundTask({
       pendingText: '보상 상품 설정 반영 중...',
       doneText: '보상 상품 설정 반영 완료!',
       failText: '보상 상품 저장에 실패했습니다.',
@@ -2468,6 +2576,12 @@ if (rewardsForm) {
         rewards: updatedRewards
       }
     });
+
+    if (ok) {
+      isRewardsEditMode = false;
+      rewardsDraftSnapshot = {};
+      renderMilestoneInputs();
+    }
   });
 }
 
@@ -2487,7 +2601,7 @@ if (newTipPlusBtn) {
 }
 
 window.stepTipItemDelta = function(index, direction) {
-  if (!stickerTips[index] || stickerTips[index].isDeleted) return;
+  if (!stickerTips[index] || stickerTips[index].isDeleted || !stickerTips[index].isEditing) return;
   const current = parseInt(String(stickerTips[index].delta), 10);
   const nextVal = stepNonZeroDelta(current, direction);
   const formatted = nextVal > 0 ? `+${nextVal}` : `${nextVal}`;
@@ -2495,7 +2609,14 @@ window.stepTipItemDelta = function(index, direction) {
   renderTips();
 };
 
+window.toggleTipEdit = function(index) {
+  if (!stickerTips[index] || stickerTips[index].isDeleted) return;
+  stickerTips[index].isEditing = !stickerTips[index].isEditing;
+  renderTips();
+};
+
 function renderTips() {
+  ensureTipsAddBoxStructure();
   const activeTipsCount = stickerTips.filter(t => !t.isDeleted).length;
   if (tipsCount) tipsCount.textContent = activeTipsCount;
   if (!tipsList) return;
@@ -2508,21 +2629,42 @@ function renderTips() {
 
   stickerTips.forEach((tip, idx) => {
     const isDeleted = Boolean(tip.isDeleted);
+    const isEditing = Boolean(tip.isEditing) && !isDeleted;
     const rowClasses = ['item-row'];
     if (isDeleted) {
       rowClasses.push('tip-deleted');
+    } else if (isEditing) {
+      rowClasses.push('tip-editing');
     } else if (tip.isUnsaved) {
       rowClasses.push('tip-unsaved');
     }
 
     const row = document.createElement('div');
     row.className = rowClasses.join(' ');
+
+    const contentHtml = isEditing
+      ? `
+        <div class="tip-edit-inputs">
+          <input type="text" class="tip-text-input" value="${escapeHtml(tip.text)}" onchange="updateTipDraft(${idx}, 'text', this.value)" placeholder="TIP 내용" /><div class="tip-stepper-group" aria-label="TIP 스티커 수치 조절"><button type="button" class="tip-step-btn" aria-label="TIP 수치 감소" onclick="stepTipItemDelta(${idx}, -1)">−</button><input type="text" class="tip-delta-input" value="${escapeHtml(tip.delta)}" onchange="updateTipDraft(${idx}, 'delta', this.value)" title="0 제외" placeholder="+1" /><button type="button" class="tip-step-btn" aria-label="TIP 수치 증가" onclick="stepTipItemDelta(${idx}, 1)">+</button></div>
+        </div>
+      `
+      : `
+        <div class="tip-readonly-line">
+          <span class="tip-readonly-title">${escapeHtml(tip.text)}</span>
+          <span class="tip-delta-pill">${escapeHtml(tip.delta)}</span>
+        </div>
+      `;
+
     row.innerHTML = `
       <div class="tip-edit-row">
-        <div class="tip-edit-inputs">
-          <input type="text" class="tip-text-input" value="${escapeHtml(tip.text)}" ${isDeleted ? 'disabled' : ''} onchange="updateTipDraft(${idx}, 'text', this.value)" placeholder="TIP 내용" /><div class="tip-stepper-group" aria-label="TIP 스티커 수치 조절"><button type="button" class="tip-step-btn" aria-label="TIP 수치 감소" ${isDeleted ? 'disabled' : ''} onclick="stepTipItemDelta(${idx}, -1)">−</button><input type="text" class="tip-delta-input" value="${escapeHtml(tip.delta)}" ${isDeleted ? 'disabled' : ''} onchange="updateTipDraft(${idx}, 'delta', this.value)" title="0 제외" placeholder="+1" /><button type="button" class="tip-step-btn" aria-label="TIP 수치 증가" ${isDeleted ? 'disabled' : ''} onclick="stepTipItemDelta(${idx}, 1)">+</button></div>
-        </div>
+        ${contentHtml}
         <div class="action-group">
+          <button
+            type="button"
+            class="btn-edit-pencil ${isEditing ? 'is-active' : ''}"
+            ${isDeleted ? 'disabled' : ''}
+            onclick="toggleTipEdit(${idx})"
+          >${createPencilIconSvg()}<span>${isEditing ? '수정 완료' : '수정'}</span></button>
           <button type="button" class="btn-action ${isDeleted ? 'btn-approve' : 'btn-reject'}" onclick="deleteTipItem(${idx})">${isDeleted ? '삭제 취소' : '삭제'}</button>
         </div>
       </div>
@@ -2545,6 +2687,9 @@ window.deleteTipItem = function(index) {
   if (!stickerTips[index]) return;
   const nextDeleted = !stickerTips[index].isDeleted;
   stickerTips[index].isDeleted = nextDeleted;
+  if (nextDeleted) {
+    stickerTips[index].isEditing = false;
+  }
   renderTips();
 
   if (nextDeleted) {
@@ -2561,7 +2706,7 @@ if (addTipForm) {
     const delta = formatDeltaValue(newTipDelta.value);
     if (!text) return;
 
-    stickerTips.push({ text, delta, isUnsaved: true, isDeleted: false });
+    stickerTips.push({ text, delta, isEditing: false, isUnsaved: true, isDeleted: false });
     newTipText.value = '';
     newTipDelta.value = '+1';
     renderTips();
@@ -2571,14 +2716,13 @@ if (addTipForm) {
 
 if (saveTipsBtn) {
   saveTipsBtn.addEventListener('click', async () => {
-    const textInputs = tipsList.querySelectorAll('.tip-text-input');
-    const deltaInputs = tipsList.querySelectorAll('.tip-delta-input');
     const preparedTips = [];
 
     for (let i = 0; i < stickerTips.length; i++) {
-      if (stickerTips[i] && stickerTips[i].isDeleted) continue;
-      const tVal = (textInputs[i] ? textInputs[i].value : stickerTips[i].text || '').trim();
-      const dVal = formatDeltaValue(deltaInputs[i] ? deltaInputs[i].value : (stickerTips[i].delta || '+1'));
+      const tipItem = stickerTips[i];
+      if (!tipItem || tipItem.isDeleted) continue;
+      const tVal = String(tipItem.text || '').trim();
+      const dVal = formatDeltaValue(tipItem.delta || '+1');
       if (tVal) {
         preparedTips.push({ text: tVal, delta: dVal });
       }
@@ -2910,7 +3054,7 @@ function renderApprovedList() {
                 </span>
               </span>
               <span class="student-badges-inline">
-                <span class="sticker-badge">보유 스티커 ${Number(s.stickers)}개</span>
+                <span class="sticker-badge">${Number(s.stickers)}개</span>
                 <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
               </span>
             </div>
@@ -3165,7 +3309,7 @@ function renderDangerList() {
             </span>
           </span>
           <span class="student-badges-inline">
-            <span class="sticker-badge">보유 스티커 ${stickerCount}개</span>
+            <span class="sticker-badge">${stickerCount}개</span>
             <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
           </span>
         </div>
@@ -3232,6 +3376,11 @@ function escapeJs(str) {
 }
 
 (async function bootstrapAdminSession() {
+  ensureRewardsCardPencilButton();
+  ensureTipsAddBoxStructure();
+  renderMilestoneInputs();
+  renderTips();
+
   const savedSession = readValidAdminSession();
   if (savedSession) {
     await enterDashboardWithPassword(savedSession.password, {
