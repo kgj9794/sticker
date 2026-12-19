@@ -1557,6 +1557,18 @@ input:focus, select:focus {
   flex-shrink: 0;
 }
 
+.tip-delta-pill.is-plus {
+  background: var(--ribbon-blue-soft);
+  border-color: #1565C0;
+  color: #1565C0;
+}
+
+.tip-delta-pill.is-minus {
+  background: #FFE0E0;
+  border-color: #C62828;
+  color: #8C2323;
+}
+
 .tip-edit-inputs {
   display: flex;
   align-items: center;
@@ -2562,7 +2574,7 @@ input:focus, select:focus {
   .btn-danger-solid {
     width: 100%;
     text-align: center;
-    white: normal;
+    white-space: normal;
   }
 }
 
