@@ -108,47 +108,58 @@ input:focus, select:focus {
   display: none !important;
 }
 
-/* 공용 마퀴 효과 (줄바꿈 없이 한 줄 유지 및 오버플로우 시 스크롤) */
-.ui-marquee-wrap {
-  display: inline-block;
+/* 통합 마퀴 효과 (#adminLastRefreshedWrap 기준 동일 스타일) */
+.marquee-viewport {
+  display: block;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
   overflow: hidden;
-  vertical-align: middle;
-  white-space: nowrap;
   position: relative;
+  text-align: left;
 }
 
-.ui-marquee-track {
+.marquee-track {
   display: inline-flex;
   align-items: center;
   white-space: nowrap;
+  will-change: transform;
 }
 
-.ui-marquee-text {
+.marquee-text {
   display: inline-block;
   white-space: nowrap;
 }
 
-.ui-marquee-clone {
+.marquee-clone {
   display: none;
-  padding-left: 24px;
+  padding-left: 28px;
 }
 
-.ui-marquee-wrap.is-marquee {
+@keyframes adminMarqueeScroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(calc(-1 * var(--marquee-distance, 0px)), 0, 0);
+  }
+}
+
+.marquee-viewport.is-marquee {
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
   mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
 }
 
-.ui-marquee-wrap.is-marquee .ui-marquee-clone {
+.marquee-viewport.is-marquee .marquee-clone {
   display: inline-block;
 }
 
-.ui-marquee-wrap.is-marquee .ui-marquee-track {
+.marquee-viewport.is-marquee .marquee-track {
   animation: adminMarqueeScroll var(--marquee-duration, 9s) linear infinite;
+  animation-delay: var(--marquee-delay, 0s);
 }
 
-.ui-marquee-wrap.is-marquee:hover .ui-marquee-track {
+.marquee-viewport.is-marquee:hover .marquee-track {
   animation-play-state: paused;
 }
 
@@ -626,6 +637,7 @@ input:focus, select:focus {
 
 .header-title-group {
   min-width: 0;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
 }
@@ -765,54 +777,9 @@ input:focus, select:focus {
   white-space: nowrap;
 }
 
-.marquee-viewport {
+.last-updated-fixed-wrap > .marquee-viewport {
+  width: auto;
   flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  position: relative;
-  text-align: left;
-}
-
-.marquee-track {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-
-.marquee-text {
-  display: inline-block;
-  white-space: nowrap;
-}
-
-.marquee-clone {
-  display: none;
-  padding-left: 28px;
-}
-
-@keyframes adminMarqueeScroll {
-  0% {
-    transform: translateX(0);
-  }
-  100% {
-    transform: translateX(calc(-1 * var(--marquee-distance, 0px)));
-  }
-}
-
-.marquee-viewport.is-marquee {
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
-}
-
-.marquee-viewport.is-marquee .marquee-clone {
-  display: inline-block;
-}
-
-.marquee-viewport.is-marquee .marquee-track {
-  animation: adminMarqueeScroll var(--marquee-duration, 9s) linear infinite;
-}
-
-.marquee-viewport.is-marquee:hover .marquee-track {
-  animation-play-state: paused;
 }
 
 /* 마이멜로디 감성 메인 화면 & 메뉴바 */
@@ -840,6 +807,7 @@ input:focus, select:focus {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .mini-ribbon {
