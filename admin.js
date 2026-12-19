@@ -26,6 +26,8 @@ let selectedPendingUsernames = new Set();
 let pendingSearchQuery = '';
 let approvedSearchQuery = '';
 let stickerTips = [];
+let isTipsEditMode = false;
+let tipsDraftSnapshot = null;
 let isRewardsEditMode = false;
 let rewardsDraftSnapshot = {};
 let goalCount = 30;
@@ -202,6 +204,76 @@ function createPencilIconSvg() {
   `;
 }
 
+function cloneTipsSnapshot(list) {
+  return (Array.isArray(list) ? list : []).map(t => ({
+    text: String(t && t.text || ''),
+    delta: formatDeltaValue(t && t.delta),
+    isEditing: Boolean(t && t.isEditing),
+    isUnsaved: Boolean(t && t.isUnsaved),
+    isDeleted: Boolean(t && t.isDeleted)
+  }));
+}
+
+function setTipsEditModeActive(active) {
+  isTipsEditMode = Boolean(active);
+  if (isTipsEditMode) {
+    tipsDraftSnapshot = cloneTipsSnapshot(stickerTips);
+    stickerTips = stickerTips.map(t => ({
+      ...t,
+      isEditing: !t.isDeleted
+    }));
+  } else {
+    if (Array.isArray(tipsDraftSnapshot)) {
+      stickerTips = cloneTipsSnapshot(tipsDraftSnapshot).map(t => ({
+        ...t,
+        isEditing: false
+      }));
+    } else {
+      stickerTips = stickerTips.map(t => ({
+        ...t,
+        isEditing: false
+      }));
+    }
+    tipsDraftSnapshot = null;
+  }
+  renderTips();
+}
+
+function ensureTipsCardPencilButton() {
+  if (!tipsList) return null;
+  const card = tipsList.closest('.panel-card');
+  if (!card) return null;
+  const heading = card.querySelector('h3');
+  if (!heading) return null;
+
+  let headerRow = card.querySelector('.panel-card-header-row');
+  if (!headerRow) {
+    headerRow = document.createElement('div');
+    headerRow.className = 'panel-card-header-row';
+    heading.parentNode.insertBefore(headerRow, heading);
+    headerRow.appendChild(heading);
+  }
+
+  let pencilBtn = document.getElementById('toggleTipsEditBtn');
+  if (!pencilBtn) {
+    pencilBtn = document.createElement('button');
+    pencilBtn.type = 'button';
+    pencilBtn.id = 'toggleTipsEditBtn';
+    pencilBtn.className = 'btn-edit-pencil';
+    pencilBtn.addEventListener('click', () => {
+      setTipsEditModeActive(!isTipsEditMode);
+    });
+    headerRow.appendChild(pencilBtn);
+  }
+
+  pencilBtn.classList.toggle('is-active', isTipsEditMode);
+  pencilBtn.setAttribute('aria-label', isTipsEditMode ? '스티커 TIP 수정 취소' : '스티커 TIP 수정');
+  pencilBtn.innerHTML = isTipsEditMode
+    ? `${createPencilIconSvg()}<span>수정 취소</span>`
+    : `${createPencilIconSvg()}<span>수정</span>`;
+  return pencilBtn;
+}
+
 function ensureRewardsCardPencilButton() {
   if (!rewardsForm) return null;
   const card = rewardsForm.closest('.panel-card');
@@ -262,11 +334,20 @@ function ensureTipsAddBoxStructure() {
     addBox.appendChild(addTipForm);
   }
 
+  const addBoxEl = addTipForm.parentElement;
+  if (addBoxEl && addBoxEl.classList.contains('tip-add-box')) {
+    addBoxEl.classList.toggle('hidden', !isTipsEditMode);
+  }
+
   if (tipsList && tipsList.parentElement && !tipsList.parentElement.querySelector('.tip-registered-divider')) {
     const divider = document.createElement('div');
     divider.className = 'tip-registered-divider';
     divider.textContent = '등록된 스티커 TIP 목록';
     tipsList.parentNode.insertBefore(divider, tipsList);
+  }
+
+  if (saveTipsBtn) {
+    saveTipsBtn.classList.toggle('hidden', !isTipsEditMode);
   }
 }
 
@@ -1005,14 +1086,15 @@ function renderHistoryModal() {
     || { username: historyModalUsername, name: historyModalUsername };
 
   const displayName = String(student.name || student.username || historyModalUsername);
+  const entries = getStudentHistoryEntries(student);
+
   if (historyModalTitle) {
     setMarqueeText(historyModalTitle, `${displayName} 스티커 히스토리`);
   }
   if (historyModalSubtitle) {
-    setMarqueeText(historyModalSubtitle, `@${student.username} · 부여 및 회수 기록`);
+    setMarqueeText(historyModalSubtitle, `@${student.username} · 부여 및 회수 기록 · 총 ${entries.length}건`);
   }
 
-  const entries = getStudentHistoryEntries(student);
   if (entries.length === 0) {
     historyModalBody.innerHTML = '<p class="empty-msg">표시할 스티커 부여 및 회수 히스토리가 없습니다.</p>';
     return;
@@ -2321,6 +2403,8 @@ function logout(msg, options = {}) {
   serverHistoryByStudent.clear();
   localHistoryByStudent.clear();
   isBatchStickerOpen = false;
+  isTipsEditMode = false;
+  tipsDraftSnapshot = null;
   isRewardsEditMode = false;
   rewardsDraftSnapshot = {};
   pendingSearchQuery = '';
@@ -2406,12 +2490,15 @@ async function loadAdminData(options = {}) {
             .map(t => ({
               text: String(t.text || '').trim(),
               delta: formatDeltaValue(t.delta),
-              isEditing: false,
+              isEditing: isTipsEditMode,
               isUnsaved: false,
               isDeleted: false
             }))
             .filter(t => t.text)
         : [];
+      if (isTipsEditMode) {
+        tipsDraftSnapshot = cloneTipsSnapshot(stickerTips);
+      }
       goalCount = normalizeGoalValue(res.goalCount);
       rewards = res.rewards && typeof res.rewards === 'object' ? res.rewards : {};
       if (isRewardsEditMode) {
@@ -2601,7 +2688,7 @@ if (newTipPlusBtn) {
 }
 
 window.stepTipItemDelta = function(index, direction) {
-  if (!stickerTips[index] || stickerTips[index].isDeleted || !stickerTips[index].isEditing) return;
+  if (!isTipsEditMode || !stickerTips[index] || stickerTips[index].isDeleted) return;
   const current = parseInt(String(stickerTips[index].delta), 10);
   const nextVal = stepNonZeroDelta(current, direction);
   const formatted = nextVal > 0 ? `+${nextVal}` : `${nextVal}`;
@@ -2609,13 +2696,8 @@ window.stepTipItemDelta = function(index, direction) {
   renderTips();
 };
 
-window.toggleTipEdit = function(index) {
-  if (!stickerTips[index] || stickerTips[index].isDeleted) return;
-  stickerTips[index].isEditing = !stickerTips[index].isEditing;
-  renderTips();
-};
-
 function renderTips() {
+  ensureTipsCardPencilButton();
   ensureTipsAddBoxStructure();
   const activeTipsCount = stickerTips.filter(t => !t.isDeleted).length;
   if (tipsCount) tipsCount.textContent = activeTipsCount;
@@ -2623,13 +2705,13 @@ function renderTips() {
   tipsList.innerHTML = '';
 
   if (stickerTips.length === 0) {
-    tipsList.innerHTML = '<p class="empty-msg">등록된 TIP 항목이 없습니다. 위에서 새 TIP을 추가하세요.</p>';
+    tipsList.innerHTML = '<p class="empty-msg">등록된 TIP 항목이 없습니다. 상단 수정 버튼을 눌러 새 TIP을 추가하세요.</p>';
     return;
   }
 
   stickerTips.forEach((tip, idx) => {
     const isDeleted = Boolean(tip.isDeleted);
-    const isEditing = Boolean(tip.isEditing) && !isDeleted;
+    const isEditing = isTipsEditMode && !isDeleted;
     const rowClasses = ['item-row'];
     if (isDeleted) {
       rowClasses.push('tip-deleted');
@@ -2655,18 +2737,18 @@ function renderTips() {
         </div>
       `;
 
+    const actionGroupHtml = isTipsEditMode
+      ? `
+        <div class="action-group">
+          <button type="button" class="btn-action ${isDeleted ? 'btn-approve' : 'btn-reject'}" onclick="deleteTipItem(${idx})">${isDeleted ? '삭제 취소' : '삭제'}</button>
+        </div>
+      `
+      : '';
+
     row.innerHTML = `
       <div class="tip-edit-row">
         ${contentHtml}
-        <div class="action-group">
-          <button
-            type="button"
-            class="btn-edit-pencil ${isEditing ? 'is-active' : ''}"
-            ${isDeleted ? 'disabled' : ''}
-            onclick="toggleTipEdit(${idx})"
-          >${createPencilIconSvg()}<span>${isEditing ? '수정 완료' : '수정'}</span></button>
-          <button type="button" class="btn-action ${isDeleted ? 'btn-approve' : 'btn-reject'}" onclick="deleteTipItem(${idx})">${isDeleted ? '삭제 취소' : '삭제'}</button>
-        </div>
+        ${actionGroupHtml}
       </div>
     `;
 
@@ -2675,7 +2757,7 @@ function renderTips() {
 }
 
 window.updateTipDraft = function(index, field, value) {
-  if (!stickerTips[index] || stickerTips[index].isDeleted) return;
+  if (!isTipsEditMode || !stickerTips[index] || stickerTips[index].isDeleted) return;
   if (field === 'text') {
     stickerTips[index].text = String(value || '');
   } else if (field === 'delta') {
@@ -2684,16 +2766,14 @@ window.updateTipDraft = function(index, field, value) {
 };
 
 window.deleteTipItem = function(index) {
-  if (!stickerTips[index]) return;
+  if (!isTipsEditMode || !stickerTips[index]) return;
   const nextDeleted = !stickerTips[index].isDeleted;
   stickerTips[index].isDeleted = nextDeleted;
-  if (nextDeleted) {
-    stickerTips[index].isEditing = false;
-  }
+  stickerTips[index].isEditing = !nextDeleted;
   renderTips();
 
   if (nextDeleted) {
-    showToast('삭제 예정으로 빨간색 표시되었습니다. "스티커 TIP 저장하기"를 눌러 DB에 반영하세요.', TOAST_DURATION_MS);
+    showToast('삭제 예정으로 표시되었습니다. "스티커 TIP 저장하기"를 눌러 DB에 반영하세요.', TOAST_DURATION_MS);
   } else {
     showToast('삭제 표시가 취소되었습니다.', TOAST_DURATION_MS);
   }
@@ -2702,11 +2782,12 @@ window.deleteTipItem = function(index) {
 if (addTipForm) {
   addTipForm.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (!isTipsEditMode) return;
     const text = newTipText.value.trim();
     const delta = formatDeltaValue(newTipDelta.value);
     if (!text) return;
 
-    stickerTips.push({ text, delta, isEditing: false, isUnsaved: true, isDeleted: false });
+    stickerTips.push({ text, delta, isEditing: true, isUnsaved: true, isDeleted: false });
     newTipText.value = '';
     newTipDelta.value = '+1';
     renderTips();
@@ -2728,7 +2809,7 @@ if (saveTipsBtn) {
       }
     }
 
-    await runBackgroundTask({
+    const ok = await runBackgroundTask({
       pendingText: '스티커 TIP 반영 중...',
       doneText: '스티커 TIP 저장 완료!',
       failText: '스티커 TIP 저장에 실패했습니다.',
@@ -2737,6 +2818,13 @@ if (saveTipsBtn) {
         stickerTips: preparedTips
       }
     });
+
+    if (ok) {
+      isTipsEditMode = false;
+      tipsDraftSnapshot = null;
+      stickerTips = stickerTips.map(t => ({ ...t, isEditing: false, isUnsaved: false }));
+      renderTips();
+    }
   });
 }
 
@@ -3377,6 +3465,7 @@ function escapeJs(str) {
 
 (async function bootstrapAdminSession() {
   ensureRewardsCardPencilButton();
+  ensureTipsCardPencilButton();
   ensureTipsAddBoxStructure();
   renderMilestoneInputs();
   renderTips();
