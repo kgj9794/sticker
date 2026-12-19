@@ -677,9 +677,26 @@ function getReasonOptions() {
   return base;
 }
 
-function getOwnedRewardCount(studentObj) {
+function getRewardCounts(studentObj) {
   const achieved = Array.isArray(studentObj && studentObj.achievedRewards) ? studentObj.achievedRewards : [];
-  return achieved.filter(r => String(r.status || '').toLowerCase() !== 'used').length;
+  let usedCount = 0;
+  let unusedCount = 0;
+  achieved.forEach(r => {
+    if (String(r && r.status || '').toLowerCase() === 'used') {
+      usedCount += 1;
+    } else {
+      unusedCount += 1;
+    }
+  });
+  return {
+    unused: unusedCount,
+    used: usedCount,
+    total: achieved.length
+  };
+}
+
+function getOwnedRewardCount(studentObj) {
+  return getRewardCounts(studentObj).unused;
 }
 
 function getStickerDraft(username) {
@@ -851,7 +868,6 @@ function getStudentHistoryEntries(studentObj) {
   const serverLogs = directRaw.length > 0 ? directRaw : mappedRaw;
   const localLogs = (localHistoryByStudent.get(uname) || []).map(normalizeHistoryEntry).filter(Boolean);
 
-  // 같은 시간·사유·수량이라도 하나만 남기지 않고 모든 항목을 그대로 반환
   return [...localLogs, ...serverLogs];
 }
 
@@ -930,7 +946,7 @@ function renderHistoryModal() {
         const dText = rawDelta > 0 ? `+${rawDelta}` : `${rawDelta}`;
         const dClass = rawDelta >= 0 ? 'is-plus' : 'is-minus';
         const rText = String(h.reason || h.memo || '사유 없음');
-        const tText = String(h.time || h.createdAt || h.date || '');
+        const tText = String(h.time || h.createdAt || h.date || '-');
         return `
           <div class="history-log-item">
             <div class="history-log-main">
@@ -942,7 +958,7 @@ function renderHistoryModal() {
                 </span>
               </span>
             </div>
-            ${tText ? `<span class="history-time-text">${escapeHtml(tText)}</span>` : ''}
+            <span class="history-time-text">${escapeHtml(tText)}</span>
           </div>
         `;
       }).join('')}
@@ -1022,13 +1038,13 @@ function renderRewardModal() {
   const uname = String(student.username || rewardModalUsername);
   const displayName = String(student.name || uname);
   const achieved = Array.isArray(student.achievedRewards) ? student.achievedRewards : [];
-  const ownedCount = getOwnedRewardCount(student);
+  const counts = getRewardCounts(student);
 
   if (rewardModalTitle) {
     setMarqueeText(rewardModalTitle, `${displayName} 상품 목록`);
   }
   if (rewardModalSubtitle) {
-    setMarqueeText(rewardModalSubtitle, `@${uname} · 보유 ${ownedCount}개 / 전체 ${achieved.length}개`);
+    setMarqueeText(rewardModalSubtitle, `@${uname} · 미사용 ${counts.unused} / 사용 ${counts.used}`);
   }
 
   if (achieved.length === 0) {
@@ -1040,7 +1056,7 @@ function renderRewardModal() {
     <div class="modal-reward-list">
       ${achieved.map(r => {
         const isUsed = String(r.status || '').toLowerCase() === 'used';
-        const stateText = isUsed ? '사용됨' : '미사용';
+        const stateText = isUsed ? '사용' : '미사용';
         const nextStatus = isUsed ? 'OWNED' : 'USED';
         const btnText = isUsed ? '미사용으로 변경' : '사용 처리';
         const btnClass = isUsed ? 'btn-chip-unuse' : 'btn-chip-use';
@@ -2860,8 +2876,8 @@ function renderApprovedList() {
   filtered.forEach(s => {
     const uname = String(s.username);
     const displayName = String(s.name || uname);
-    const achieved = Array.isArray(s.achievedRewards) ? s.achievedRewards : [];
-    const ownedCount = getOwnedRewardCount(s);
+    const rewardCounts = getRewardCounts(s);
+    const ownedCount = rewardCounts.unused;
     const isBatchChecked = isBatchStickerOpen && selectedBatchUsernames.has(uname);
     const isDrawerOpen = !isBatchStickerOpen && openStickerDrawerUsername === uname;
     const draft = getStickerDraft(uname);
@@ -2893,8 +2909,10 @@ function renderApprovedList() {
                   <span class="marquee-text marquee-clone" aria-hidden="true"></span>
                 </span>
               </span>
-              <span class="sticker-badge">${Number(s.stickers)}개</span>
-              <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
+              <span class="student-badges-inline">
+                <span class="sticker-badge">${Number(s.stickers)}개</span>
+                <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
+              </span>
             </div>
             <span class="item-sub marquee-viewport" data-marquee="true">
               <span class="marquee-track">
@@ -2917,7 +2935,7 @@ function renderApprovedList() {
             class="btn-reward-toggle"
             ${isBatchStickerRunning ? 'disabled' : ''}
             onclick="openRewardModal('${escapeJs(uname)}')"
-          >상품 (보유 ${ownedCount} / 전체 ${achieved.length})</button>
+          >상품 (미사용 ${rewardCounts.unused} / 사용 ${rewardCounts.used})</button>
           <button
             type="button"
             class="btn-history-clock"
@@ -3133,7 +3151,8 @@ function renderDangerList() {
   if (deleteAllStudentsBtn) deleteAllStudentsBtn.disabled = false;
 
   allStudents.forEach(s => {
-    const statusBadge = s.status === 'APPROVED' ? `${Number(s.stickers)}개` : '승인대기';
+    const stickerCount = Number(s.stickers) || 0;
+    const ownedCount = getOwnedRewardCount(s);
     const row = document.createElement('div');
     row.className = 'item-row danger-row';
     row.innerHTML = `
@@ -3145,7 +3164,10 @@ function renderDangerList() {
               <span class="marquee-text marquee-clone" aria-hidden="true"></span>
             </span>
           </span>
-          <span class="sticker-badge">${statusBadge}</span>
+          <span class="student-badges-inline">
+            <span class="sticker-badge">${stickerCount}개</span>
+            <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
+          </span>
         </div>
         <span class="item-sub marquee-viewport" data-marquee="true">
           <span class="marquee-track">
