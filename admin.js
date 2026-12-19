@@ -25,6 +25,7 @@ let approvedStudents = [];
 let selectedPendingUsernames = new Set();
 let pendingSearchQuery = '';
 let approvedSearchQuery = '';
+let dangerStudentSearchQuery = '';
 let stickerTips = [];
 let isTipsEditMode = false;
 let tipsDraftSnapshot = null;
@@ -146,6 +147,7 @@ const pendingDetailCount = document.getElementById('pendingDetailCount');
 const approvedCount = document.getElementById('approvedCount');
 const pendingSearchInput = document.getElementById('pendingSearchInput');
 const approvedSearchInput = document.getElementById('approvedSearchInput');
+const dangerStudentSearchInput = document.getElementById('dangerStudentSearchInput');
 const selectAllPendingBtn = document.getElementById('selectAllPendingBtn');
 const approveSelectedPendingBtn = document.getElementById('approveSelectedPendingBtn');
 const rejectSelectedPendingBtn = document.getElementById('rejectSelectedPendingBtn');
@@ -195,23 +197,52 @@ const closeRewardModalBtn = document.getElementById('closeRewardModalBtn');
 
 const toast = document.getElementById('toast');
 
+function isPositiveTipDelta(deltaVal) {
+  const rawDelta = String(deltaVal ?? '').trim();
+  const numericVal = Number(rawDelta);
+  return rawDelta.startsWith('+') || (Number.isFinite(numericVal) && numericVal > 0);
+}
+
 function getTipsEarnAndRevokeCounts() {
   let earnCount = 0;
   let revokeCount = 0;
 
   (Array.isArray(stickerTips) ? stickerTips : []).forEach((tip) => {
     if (!tip || tip.isDeleted) return;
-    const rawDelta = String(tip.delta || '').trim();
-    const numericVal = Number(rawDelta);
-
-    if (rawDelta.startsWith('+') || (Number.isFinite(numericVal) && numericVal > 0)) {
+    if (isPositiveTipDelta(tip.delta)) {
       earnCount += 1;
-    } else if (rawDelta.startsWith('-') || (Number.isFinite(numericVal) && numericVal < 0)) {
+    } else {
       revokeCount += 1;
     }
   });
 
   return { earnCount, revokeCount };
+}
+
+function organizeTipsByGroupBottom(list, newlyAddedTip = null) {
+  const arr = Array.isArray(list) ? list.slice() : [];
+  const earnItems = [];
+  const revokeItems = [];
+
+  arr.forEach((item) => {
+    if (!item) return;
+    if (newlyAddedTip && item === newlyAddedTip) return;
+    if (isPositiveTipDelta(item.delta)) {
+      earnItems.push(item);
+    } else {
+      revokeItems.push(item);
+    }
+  });
+
+  if (newlyAddedTip) {
+    if (isPositiveTipDelta(newlyAddedTip.delta)) {
+      earnItems.push(newlyAddedTip);
+    } else {
+      revokeItems.push(newlyAddedTip);
+    }
+  }
+
+  return [...earnItems, ...revokeItems];
 }
 
 function updateTipsCountDisplay() {
@@ -803,11 +834,11 @@ if (dangerPasswordForm) {
         onSuccess: () => {
           selectedPendingUsernames.delete(String(username));
           selectedBatchUsernames.delete(String(username));
-          serverHistoryByStudent.delete(String(username));
-          localHistoryByStudent.delete(String(username));
+          serverHistoryByStudent.delete(String(username).toLowerCase());
+          localHistoryByStudent.delete(String(username).toLowerCase());
           if (openStickerDrawerUsername === String(username)) openStickerDrawerUsername = null;
           if (rewardModalUsername === String(username)) closeRewardModal(true, false);
-          if (historyModalUsername === String(username)) closeHistoryModal(true, false);
+          if (historyModalUsername === String(username).toLowerCase()) closeHistoryModal(true, false);
         }
       });
     } else if (actionToRun.type === 'all') {
@@ -910,7 +941,7 @@ function getStickerDraft(username) {
   return draft;
 }
 
-/* DB 히스토리 데이터 정규화 및 수집 */
+/* DB 히스토리 데이터 정규화 및 수집 (중복 제거 포함) */
 function extractRawArrayFromCandidates(candidates) {
   if (!Array.isArray(candidates)) return [];
   for (let i = 0; i < candidates.length; i++) {
@@ -938,6 +969,26 @@ function normalizeHistoryEntry(raw) {
   return { delta, reason: rText, time: tText };
 }
 
+function historyEntrySignature(entry) {
+  if (!entry) return '';
+  return `${Number(entry.delta) || 0}::${String(entry.reason || '').trim()}`;
+}
+
+function appendUniqueHistoryEntries(targetMap, unameKey, entries) {
+  if (!unameKey || !Array.isArray(entries) || entries.length === 0) return;
+  const existing = targetMap.get(unameKey) || [];
+  const seen = new Set(existing.map(item => `${historyEntrySignature(item)}::${String(item.time || '').trim()}`));
+  entries.forEach(entry => {
+    if (!entry) return;
+    const fullKey = `${historyEntrySignature(entry)}::${String(entry.time || '').trim()}`;
+    if (!seen.has(fullKey)) {
+      seen.add(fullKey);
+      existing.push(entry);
+    }
+  });
+  targetMap.set(unameKey, existing);
+}
+
 function hydrateHistoriesFromApiResponse(res, studentLists) {
   serverHistoryByStudent.clear();
   if (!res || typeof res !== 'object') return;
@@ -949,9 +1000,7 @@ function hydrateHistoriesFromApiResponse(res, studentLists) {
       if (!uname) return;
       const entry = normalizeHistoryEntry(item);
       if (entry) {
-        const existing = serverHistoryByStudent.get(uname) || [];
-        existing.push(entry);
-        serverHistoryByStudent.set(uname, existing);
+        appendUniqueHistoryEntries(serverHistoryByStudent, uname, [entry]);
       }
     });
   }
@@ -982,13 +1031,12 @@ function hydrateHistoriesFromApiResponse(res, studentLists) {
           item.records,
           item.items
         ]);
-        const existing = serverHistoryByStudent.get(uname) || [];
         if (list.length > 0) {
-          serverHistoryByStudent.set(uname, [...existing, ...list.map(normalizeHistoryEntry).filter(Boolean)]);
+          appendUniqueHistoryEntries(serverHistoryByStudent, uname, list.map(normalizeHistoryEntry).filter(Boolean));
         } else {
           const single = normalizeHistoryEntry(item);
           if (single && (single.delta !== 0 || single.time || single.reason !== '사유 없음')) {
-            serverHistoryByStudent.set(uname, [...existing, single]);
+            appendUniqueHistoryEntries(serverHistoryByStudent, uname, [single]);
           }
         }
       });
@@ -998,8 +1046,7 @@ function hydrateHistoriesFromApiResponse(res, studentLists) {
         const key = String(uname || '').trim().toLowerCase();
         if (!key) return;
         if (Array.isArray(val)) {
-          const existing = serverHistoryByStudent.get(key) || [];
-          serverHistoryByStudent.set(key, [...existing, ...val.map(normalizeHistoryEntry).filter(Boolean)]);
+          appendUniqueHistoryEntries(serverHistoryByStudent, key, val.map(normalizeHistoryEntry).filter(Boolean));
         } else if (val && typeof val === 'object') {
           const list = extractRawArrayFromCandidates([
             val.history,
@@ -1010,8 +1057,7 @@ function hydrateHistoriesFromApiResponse(res, studentLists) {
             val.records,
             val.items
           ]);
-          const existing = serverHistoryByStudent.get(key) || [];
-          serverHistoryByStudent.set(key, [...existing, ...list.map(normalizeHistoryEntry).filter(Boolean)]);
+          appendUniqueHistoryEntries(serverHistoryByStudent, key, list.map(normalizeHistoryEntry).filter(Boolean));
         }
       });
     }
@@ -1034,10 +1080,37 @@ function hydrateHistoriesFromApiResponse(res, studentLists) {
         s.historyList
       ]);
       if (rawArr.length > 0) {
-        const existing = serverHistoryByStudent.get(uname) || [];
-        serverHistoryByStudent.set(uname, [...existing, ...rawArr.map(normalizeHistoryEntry).filter(Boolean)]);
+        appendUniqueHistoryEntries(serverHistoryByStudent, uname, rawArr.map(normalizeHistoryEntry).filter(Boolean));
       }
     });
+  });
+
+  // 서버 데이터 갱신 시 동일 (delta + reason)이 이미 서버 로그에 존재하면 로컬 임시 로그 중복 제거
+  localHistoryByStudent.forEach((localList, unameKey) => {
+    const srvList = serverHistoryByStudent.get(unameKey) || [];
+    if (srvList.length === 0 || !Array.isArray(localList) || localList.length === 0) return;
+
+    const srvSigCounts = new Map();
+    srvList.forEach(item => {
+      const sig = historyEntrySignature(item);
+      srvSigCounts.set(sig, (srvSigCounts.get(sig) || 0) + 1);
+    });
+
+    const filteredLocal = localList.filter(item => {
+      const sig = historyEntrySignature(item);
+      const count = srvSigCounts.get(sig) || 0;
+      if (count > 0) {
+        srvSigCounts.set(sig, count - 1);
+        return false;
+      }
+      return true;
+    });
+
+    if (filteredLocal.length > 0) {
+      localHistoryByStudent.set(unameKey, filteredLocal);
+    } else {
+      localHistoryByStudent.delete(unameKey);
+    }
   });
 }
 
@@ -1057,7 +1130,30 @@ function getStudentHistoryEntries(studentObj) {
   const serverLogs = directRaw.length > 0 ? directRaw : mappedRaw;
   const localLogs = (localHistoryByStudent.get(uname) || []).map(normalizeHistoryEntry).filter(Boolean);
 
-  return [...localLogs, ...serverLogs];
+  const serverSigCounts = new Map();
+  serverLogs.forEach(item => {
+    const sig = historyEntrySignature(item);
+    serverSigCounts.set(sig, (serverSigCounts.get(sig) || 0) + 1);
+  });
+
+  const nonDuplicateLocalLogs = localLogs.filter(item => {
+    const sig = historyEntrySignature(item);
+    const count = serverSigCounts.get(sig) || 0;
+    if (count > 0) {
+      serverSigCounts.set(sig, count - 1);
+      return false;
+    }
+    return true;
+  });
+
+  const combined = [...nonDuplicateLocalLogs, ...serverLogs];
+  const seenExact = new Set();
+  return combined.filter(entry => {
+    const exactKey = `${historyEntrySignature(entry)}::${String(entry.time || '').trim()}`;
+    if (seenExact.has(exactKey)) return false;
+    seenExact.add(exactKey);
+    return true;
+  });
 }
 
 /* 학생 히스토리 팝업 모달 제어 */
@@ -2440,9 +2536,11 @@ function logout(msg, options = {}) {
   rewardsDraftSnapshot = {};
   pendingSearchQuery = '';
   approvedSearchQuery = '';
+  dangerStudentSearchQuery = '';
   openStickerDrawerUsername = null;
   if (pendingSearchInput) pendingSearchInput.value = '';
   if (approvedSearchInput) approvedSearchInput.value = '';
+  if (dangerStudentSearchInput) dangerStudentSearchInput.value = '';
   activeCategory = null;
   isPendingSubView = false;
   setCategoryHeaderFaded(false);
@@ -2742,6 +2840,8 @@ function renderTips() {
   stickerTips.forEach((tip, idx) => {
     const isDeleted = Boolean(tip.isDeleted);
     const isEditing = isTipsEditMode && !isDeleted;
+    const isPlus = isPositiveTipDelta(tip.delta);
+    const pillClass = isPlus ? 'is-plus' : 'is-minus';
     const rowClasses = ['item-row'];
     if (isDeleted) {
       rowClasses.push('tip-deleted');
@@ -2763,7 +2863,7 @@ function renderTips() {
       : `
         <div class="tip-readonly-line">
           <span class="tip-readonly-title">${escapeHtml(tip.text)}</span>
-          <span class="tip-delta-pill">${escapeHtml(tip.delta)}</span>
+          <span class="tip-delta-pill ${pillClass}">${escapeHtml(tip.delta)}</span>
         </div>
       `;
 
@@ -2818,20 +2918,24 @@ if (addTipForm) {
     const delta = formatDeltaValue(newTipDelta.value);
     if (!text) return;
 
-    stickerTips.push({ text, delta, isEditing: true, isUnsaved: true, isDeleted: false });
+    const addedTip = { text, delta, isEditing: true, isUnsaved: true, isDeleted: false };
+    stickerTips = organizeTipsByGroupBottom(stickerTips, addedTip);
     newTipText.value = '';
     newTipDelta.value = '+1';
     renderTips();
-    showToast('TIP이 추가되었습니다. "스티커 TIP 저장하기"를 눌러 DB에 저장하세요.', TOAST_DURATION_MS);
+    const groupLabel = isPositiveTipDelta(delta) ? '득점(+)' : '회수(-)';
+    showToast(`${groupLabel} 항목 최하단에 추가되었습니다. "스티커 TIP 저장하기"를 눌러 저장하세요.`, TOAST_DURATION_MS);
   });
 }
 
 if (saveTipsBtn) {
   saveTipsBtn.addEventListener('click', async () => {
-    const preparedTips = [];
+    const orderedTips = organizeTipsByGroupBottom(stickerTips);
+    stickerTips = orderedTips;
 
-    for (let i = 0; i < stickerTips.length; i++) {
-      const tipItem = stickerTips[i];
+    const preparedTips = [];
+    for (let i = 0; i < orderedTips.length; i++) {
+      const tipItem = orderedTips[i];
       if (!tipItem || tipItem.isDeleted) continue;
       const tVal = String(tipItem.text || '').trim();
       const dVal = formatDeltaValue(tipItem.delta || '+1');
@@ -2873,6 +2977,17 @@ function getFilteredApprovedStudents() {
   const query = approvedSearchQuery.trim().toLowerCase();
   if (!query) return approvedStudents;
   return approvedStudents.filter(s => {
+    const nameMatch = String(s.name || '').toLowerCase().includes(query);
+    const idMatch = String(s.username || '').toLowerCase().includes(query);
+    return nameMatch || idMatch;
+  });
+}
+
+function getFilteredDangerStudents() {
+  const allStudents = [...pendingStudents, ...approvedStudents];
+  const query = dangerStudentSearchQuery.trim().toLowerCase();
+  if (!query) return allStudents;
+  return allStudents.filter(s => {
     const nameMatch = String(s.name || '').toLowerCase().includes(query);
     const idMatch = String(s.username || '').toLowerCase().includes(query);
     return nameMatch || idMatch;
@@ -2932,6 +3047,13 @@ if (approvedSearchInput) {
     approvedSearchQuery = e.target.value || '';
     syncBatchStickerUI();
     renderApprovedList();
+  });
+}
+
+if (dangerStudentSearchInput) {
+  dangerStudentSearchInput.addEventListener('input', (e) => {
+    dangerStudentSearchQuery = e.target.value || '';
+    renderDangerList();
   });
 }
 
@@ -3357,8 +3479,8 @@ window.applyDraftStickerChange = async function(username, displayName) {
 
   await runBackgroundTask({
     pendingText: `${labelName} 학생 스티커(${deltaText}) 반영 중...`,
-    doneText: `${labelName} 스티커(${deltaText}) 반영 완료!`,
-    failText: '스티커 반영에 실패했습니다.',
+    doneText: `${labelName} 학생 스티커(${deltaText}) 반영 완료!`,
+    failText: '스티커 변경에 실패했습니다.',
     requestPayload: {
       action: 'updateSticker',
       username,
@@ -3374,28 +3496,28 @@ window.applyDraftStickerChange = async function(username, displayName) {
         time: formatNowKorean()
       });
       localHistoryByStudent.set(normKey, prev);
+      openStickerDrawerUsername = null;
+      if (historyModalUsername === normKey) {
+        renderHistoryModal();
+      }
     }
   });
 };
 
 window.toggleStudentRewardStatus = async function(username, displayName, milestone, nextStatus) {
-  const ms = Number(milestone);
-  if (!username || !ms) return;
-
-  const isMarkingUsed = String(nextStatus).toUpperCase() === 'USED';
-  const actionLabel = isMarkingUsed ? '사용 처리' : '미사용으로 변경';
+  const isUse = nextStatus === 'USED';
+  const actionText = isUse ? '사용 처리' : '미사용으로 변경';
   const labelName = displayName || `@${username}`;
-  if (!confirm(`${labelName} 학생의 ${ms}개 달성 상품을 ${actionLabel}할까요?`)) return;
 
   await runBackgroundTask({
-    pendingText: `${labelName} ${ms}개 상품 ${actionLabel} 중...`,
-    doneText: `${labelName} ${ms}개 상품 ${actionLabel} 완료!`,
+    pendingText: `${labelName} ${milestone}개 상품 ${actionText} 중...`,
+    doneText: `${labelName} ${milestone}개 상품 ${actionText} 완료!`,
     failText: '상품 상태 변경에 실패했습니다.',
     requestPayload: {
-      action: 'adminSetRewardStatus',
+      action: 'setRewardUsed',
       username,
-      milestone: ms,
-      rewardStatus: isMarkingUsed ? 'USED' : 'OWNED'
+      milestone: Number(milestone),
+      status: nextStatus
     }
   });
 };
@@ -3403,44 +3525,48 @@ window.toggleStudentRewardStatus = async function(username, displayName, milesto
 function renderDangerList() {
   if (!dangerStudentList) return;
   dangerStudentList.innerHTML = '';
-
   const allStudents = [...pendingStudents, ...approvedStudents];
+  const filtered = getFilteredDangerStudents();
+
   if (allStudents.length === 0) {
-    dangerStudentList.innerHTML = '<p class="empty-msg">삭제할 학생이 없습니다.</p>';
-    if (deleteAllStudentsBtn) deleteAllStudentsBtn.disabled = true;
+    dangerStudentList.innerHTML = '<p class="empty-msg">삭제할 학생 데이터가 없습니다.</p>';
     return;
   }
 
-  if (deleteAllStudentsBtn) deleteAllStudentsBtn.disabled = false;
+  if (filtered.length === 0) {
+    dangerStudentList.innerHTML = `<p class="empty-msg">'${escapeHtml(dangerStudentSearchQuery.trim())}'에 해당하는 학생이 없습니다.</p>`;
+    return;
+  }
 
-  allStudents.forEach(s => {
-    const stickerCount = Number(s.stickers) || 0;
-    const ownedCount = getOwnedRewardCount(s);
+  filtered.forEach(s => {
+    const statusLabel = s.approved ? '승인됨' : '승인대기';
     const row = document.createElement('div');
     row.className = 'item-row danger-row';
     row.innerHTML = `
       <div class="item-meta">
-        <div class="item-title-line">
+        <span class="item-title-line">
           <span class="item-name marquee-viewport" data-marquee="true">
             <span class="marquee-track">
               <span class="marquee-text">${escapeHtml(s.name)}</span>
               <span class="marquee-text marquee-clone" aria-hidden="true"></span>
             </span>
           </span>
-          <span class="student-badges-inline">
-            <span class="sticker-badge">보유 스티커 ${stickerCount}개</span>
-            <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
+          <span class="item-id marquee-viewport" data-marquee="true">
+            <span class="marquee-track">
+              <span class="marquee-text">@${escapeHtml(s.username)}</span>
+              <span class="marquee-text marquee-clone" aria-hidden="true"></span>
+            </span>
           </span>
-        </div>
+        </span>
         <span class="item-sub marquee-viewport" data-marquee="true">
           <span class="marquee-track">
-            <span class="marquee-text">@${escapeHtml(s.username)}</span>
+            <span class="marquee-text">${statusLabel} · 스티커 ${Number(s.stickers || 0)}개</span>
             <span class="marquee-text marquee-clone" aria-hidden="true"></span>
           </span>
         </span>
       </div>
       <div class="action-group">
-        <button type="button" class="btn-danger-item" onclick="confirmDeleteSingleStudent('${escapeJs(s.username)}', '${escapeJs(s.name)}')">학생 삭제</button>
+        <button type="button" class="btn-danger-item" onclick="deleteSingleStudent('${escapeJs(s.username)}', '${escapeJs(s.name)}')">완전 삭제</button>
       </div>
     `;
     dangerStudentList.appendChild(row);
@@ -3449,7 +3575,9 @@ function renderDangerList() {
   requestAnimationFrame(updateAllMarquees);
 }
 
-window.confirmDeleteSingleStudent = function(username, displayName) {
+window.deleteSingleStudent = function(username, displayName) {
+  const labelName = displayName || `@${username}`;
+  if (!confirm(`정말 '${labelName}' 학생을 완전히 삭제할까요?\n보유 스티커, 달성 상품 및 기록이 모두 삭제되며 복구할 수 없습니다.`)) return;
   openDangerPasswordModal({
     type: 'single',
     username,
@@ -3460,8 +3588,11 @@ window.confirmDeleteSingleStudent = function(username, displayName) {
 if (deleteAllStudentsBtn) {
   deleteAllStudentsBtn.addEventListener('click', () => {
     const totalCount = pendingStudents.length + approvedStudents.length;
-    if (totalCount === 0) return;
-
+    if (totalCount === 0) {
+      showToast('삭제할 학생 데이터가 없습니다.', TOAST_DURATION_MS);
+      return;
+    }
+    if (!confirm(`정말 모든 학생(${totalCount}명)과 보유 상품·스티커 기록을 일괄 삭제할까요?\n이 작업은 되돌릴 수 없습니다.`)) return;
     openDangerPasswordModal({
       type: 'all',
       totalCount
@@ -3469,12 +3600,13 @@ if (deleteAllStudentsBtn) {
   });
 }
 
+let toastTimer = null;
 function showToast(msg, durationMs = TOAST_DURATION_MS) {
   if (!toast) return;
   toast.textContent = msg;
   toast.classList.remove('hidden');
-  clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => {
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
     toast.classList.add('hidden');
   }, durationMs);
 }
@@ -3494,22 +3626,26 @@ function escapeJs(str) {
     .replace(/'/g, "\\'");
 }
 
-(async function bootstrapAdminSession() {
-  ensureRewardsCardPencilButton();
+(function bootstrapSessionOnLoad() {
   ensureTipsCardPencilButton();
+  ensureRewardsCardPencilButton();
   ensureTipsAddBoxStructure();
+  updateTipsCountDisplay();
+  syncBatchStickerUI();
+  setLastRefreshedTimeText('-');
   renderMilestoneInputs();
   renderTips();
-
-  const savedSession = readValidAdminSession();
-  if (savedSession) {
-    await enterDashboardWithPassword(savedSession.password, {
+  observeAllMarquees();
+  const saved = readValidAdminSession();
+  if (saved && saved.password) {
+    enterDashboardWithPassword(saved.password, {
       isFreshLogin: false,
-      presetExpiresAt: savedSession.expiresAt
+      presetExpiresAt: saved.expiresAt
+    }).finally(() => {
+      hideLoadingScreen();
     });
-    hideLoadingScreen();
   } else {
     updateSessionCountdownDisplay();
-    requestAnimationFrame(updateAllMarquees);
+    animateLoginSectionIn();
   }
 })();
