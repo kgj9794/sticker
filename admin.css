@@ -1874,6 +1874,10 @@ input:focus, select:focus {
   flex: 0 0 36px;
 }
 
+.btn-history-clock.btn-password-lock {
+  background: var(--pink-light);
+}
+
 .sticker-adjust-drawer {
   background: var(--white);
   border: 2px solid var(--outline-brown);
@@ -2038,7 +2042,8 @@ input:focus, select:focus {
   }
 }
 
-.history-modal-backdrop {
+.history-modal-backdrop,
+.modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 220;
@@ -2051,12 +2056,14 @@ input:focus, select:focus {
   animation: modalBackdropFadeIn 0.24s ease forwards;
 }
 
-.history-modal-backdrop.is-closing {
+.history-modal-backdrop.is-closing,
+.modal-backdrop.is-closing {
   animation: modalBackdropFadeOut 0.22s ease forwards;
   pointer-events: none;
 }
 
-.history-modal-card {
+.history-modal-card,
+.modal-card {
   width: 100%;
   max-width: 480px;
   max-height: 82dvh;
@@ -2067,10 +2074,12 @@ input:focus, select:focus {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-width: 0;
   animation: modalCardSlideUpIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.history-modal-backdrop.is-closing .history-modal-card {
+.history-modal-backdrop.is-closing .history-modal-card,
+.modal-backdrop.is-closing .modal-card {
   animation: modalCardSlideDownOut 0.24s cubic-bezier(0.32, 0, 0.67, 0) forwards;
 }
 
@@ -2078,7 +2087,8 @@ input:focus, select:focus {
   max-width: 390px;
 }
 
-.history-modal-header {
+.history-modal-header,
+.modal-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -2086,11 +2096,13 @@ input:focus, select:focus {
   padding: 16px 18px 14px;
   background: linear-gradient(135deg, var(--pink-bg) 0%, var(--pink-light) 100%);
   border-bottom: 2px solid var(--outline-brown);
+  min-width: 0;
 }
 
-.history-modal-header > div {
+.history-modal-header > div,
+.modal-header > div {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 .danger-modal-header {
@@ -2098,7 +2110,8 @@ input:focus, select:focus {
   border-bottom-color: var(--danger-border);
 }
 
-.history-modal-header h3 {
+.history-modal-header h3,
+.modal-header h3 {
   font-size: 1.2rem;
   color: var(--outline-brown);
   margin-top: 2px;
@@ -2106,30 +2119,116 @@ input:focus, select:focus {
   white-space: nowrap;
 }
 
-.history-modal-sub {
+.history-modal-sub,
+.modal-subtitle {
   font-size: 0.82rem;
   color: var(--text-muted);
   white-space: nowrap;
 }
 
-.history-modal-close {
+.history-modal-close,
+.modal-close-btn {
   width: 34px;
   height: 34px;
   padding: 0;
+  background: var(--white);
+  color: var(--outline-brown);
+  border: 2px solid var(--outline-brown);
+  border-radius: 11px;
+  box-shadow: 0 2px 0 var(--outline-brown);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: 'Jua', sans-serif;
-  font-size: 1rem;
+  font-size: 1.05rem;
+  line-height: 1;
   flex-shrink: 0;
 }
 
-.history-modal-body {
+.history-modal-close:not(:disabled):hover,
+.modal-close-btn:not(:disabled):hover {
+  background: var(--pink-light);
+}
+
+.history-modal-body,
+.modal-body {
   padding: 14px 18px 18px;
   overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* 학생 비밀번호 조회 팝업 전용 스타일 */
+#studentPasswordModalBackdrop .modal-card {
+  max-width: 420px;
+}
+
+#studentPasswordVerifyForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+#studentPasswordAdminInput {
+  width: 100%;
+  max-width: 100%;
+  padding: 10px 12px;
+  font-size: 15px;
+  border: 2px solid var(--outline-brown);
+  border-radius: 14px;
+  background: var(--white);
+  color: var(--text-main);
+}
+
+#studentPasswordAdminInput:focus {
+  border-color: var(--pink-deep);
+  box-shadow: 0 0 0 3px var(--pink-light);
+}
+
+#studentPasswordVerifyForm .action-group {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+
+#studentPasswordResultBox {
+  margin-top: 4px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, var(--pink-bg) 0%, var(--ribbon-blue-soft) 100%);
+  border: 2px solid var(--outline-brown);
+  box-shadow: 0 3px 0 var(--pink-main);
+  width: 100%;
+  min-width: 0;
+}
+
+#studentPasswordResultLabel {
+  margin: 0 0 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+#studentPasswordResultValue {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--white);
+  border: 2px dashed var(--outline-brown);
+  color: var(--outline-brown);
+  font-family: 'Jua', sans-serif;
+  font-size: 1.15rem;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+  user-select: all;
 }
 
 .confirm-popup-body {
