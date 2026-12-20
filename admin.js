@@ -52,6 +52,10 @@ let historyModalCloseTimer = null;
 let rewardModalUsername = null;
 let isClosingRewardModal = false;
 let rewardModalCloseTimer = null;
+let passwordRevealTarget = null;
+let isPasswordRevealModalOpen = false;
+let isClosingPasswordRevealModal = false;
+let passwordRevealModalCloseTimer = null;
 const stickerDraftByStudent = new Map();
 const serverHistoryByStudent = new Map();
 
@@ -195,6 +199,238 @@ const rewardModalBody = document.getElementById('rewardModalBody');
 const closeRewardModalBtn = document.getElementById('closeRewardModalBtn');
 
 const toast = document.getElementById('toast');
+
+function getStudentPasswordValue(studentObj) {
+  if (!studentObj || typeof studentObj !== 'object') return '';
+  const candidates = [
+    studentObj.password,
+    studentObj.pw,
+    studentObj.studentPassword,
+    studentObj.passcode,
+    studentObj.pin
+  ];
+  for (let i = 0; i < candidates.length; i++) {
+    if (candidates[i] !== undefined && candidates[i] !== null && String(candidates[i]).trim() !== '') {
+      return String(candidates[i]);
+    }
+  }
+  return '';
+}
+
+function ensureStudentPasswordModal() {
+  let backdrop = document.getElementById('studentPasswordModalBackdrop');
+  if (backdrop) return backdrop;
+
+  backdrop = document.createElement('div');
+  backdrop.id = 'studentPasswordModalBackdrop';
+  backdrop.className = 'modal-backdrop hidden';
+  backdrop.setAttribute('role', 'dialog');
+  backdrop.setAttribute('aria-modal', 'true');
+  backdrop.setAttribute('aria-labelledby', 'studentPasswordModalTitle');
+
+  backdrop.innerHTML = `
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="studentPasswordModalTitle" class="marquee-viewport" data-marquee="true">
+            <span class="marquee-track">
+              <span class="marquee-text">학생 비밀번호 확인</span>
+              <span class="marquee-text marquee-clone" aria-hidden="true"></span>
+            </span>
+          </h3>
+          <p id="studentPasswordModalSubtitle" class="modal-subtitle marquee-viewport" data-marquee="true">
+            <span class="marquee-track">
+              <span class="marquee-text">관리자 비밀번호를 입력하세요.</span>
+              <span class="marquee-text marquee-clone" aria-hidden="true"></span>
+            </span>
+          </p>
+        </div>
+      </div>
+      <div id="studentPasswordModalBody" class="modal-body">
+        <form id="studentPasswordVerifyForm">
+          <div class="sticker-field-group">
+            <label class="sticker-field-label" for="studentPasswordAdminInput">관리자 비밀번호</label>
+            <input
+              type="password"
+              id="studentPasswordAdminInput"
+              autocomplete="current-password"
+              placeholder="관리자 비밀번호 입력"
+              required
+            />
+          </div>
+          <div id="studentPasswordResultBox" class="hidden">
+          <p id="studentPasswordResultLabel"></p>
+          <div id="studentPasswordResultValue"></div>
+        </div>
+          <div class="action-group">
+            <button type="submit" class="btn-primary btn-sm">비밀번호 확인</button>
+            <button type="button" id="cancelStudentPasswordModalBtn" class="btn-action btn-reject">취소</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(backdrop);
+
+  const closeBtn = document.getElementById('closeStudentPasswordModalBtn');
+  const cancelBtn = document.getElementById('cancelStudentPasswordModalBtn');
+  const formEl = document.getElementById('studentPasswordVerifyForm');
+
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => closeStudentPasswordModal(false, true));
+  }
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', () => closeStudentPasswordModal(false, true));
+  }
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) {
+      closeStudentPasswordModal(false, true);
+    }
+  });
+
+  if (formEl) {
+    formEl.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inputEl = document.getElementById('studentPasswordAdminInput');
+      const resultBox = document.getElementById('studentPasswordResultBox');
+      const resultLabel = document.getElementById('studentPasswordResultLabel');
+      const resultValue = document.getElementById('studentPasswordResultValue');
+
+      const enteredPw = inputEl ? inputEl.value : '';
+      if (!enteredPw) {
+        showToast('관리자 비밀번호를 입력해주세요.', TOAST_DURATION_MS);
+        if (inputEl) inputEl.focus();
+        return;
+      }
+
+      if (enteredPw !== adminPassword) {
+        showToast('관리자 비밀번호가 일치하지 않습니다.', TOAST_DURATION_MS);
+        if (inputEl) {
+          inputEl.select();
+          inputEl.focus();
+        }
+        return;
+      }
+
+      const target = passwordRevealTarget;
+      const student = target
+        ? approvedStudents.find(s => String(s.username) === String(target.username)) || target
+        : null;
+      const displayName = (student && (student.name || student.username)) || '';
+      const uname = (student && student.username) || '';
+      const pwVal = getStudentPasswordValue(student);
+
+      if (resultLabel) {
+        resultLabel.textContent = `${displayName} (@${uname}) 학생 비밀번호`;
+      }
+      if (resultValue) {
+        resultValue.textContent = pwVal || '등록된 비밀번호 정보가 없습니다.';
+      }
+      if (resultBox) {
+        resultBox.classList.remove('hidden');
+      }
+      if (inputEl) {
+        inputEl.value = '';
+      }
+      requestAnimationFrame(updateAllMarquees);
+    });
+  }
+
+  return backdrop;
+}
+
+function openStudentPasswordModal(username, displayName) {
+  const uname = String(username || '');
+  if (!uname) return;
+  const backdrop = ensureStudentPasswordModal();
+
+  clearTimeout(passwordRevealModalCloseTimer);
+  passwordRevealModalCloseTimer = null;
+  isClosingPasswordRevealModal = false;
+  isPasswordRevealModalOpen = true;
+  passwordRevealTarget = {
+    username: uname,
+    name: displayName || uname
+  };
+
+  const titleEl = document.getElementById('studentPasswordModalTitle');
+  const subtitleEl = document.getElementById('studentPasswordModalSubtitle');
+  const inputEl = document.getElementById('studentPasswordAdminInput');
+  const resultBox = document.getElementById('studentPasswordResultBox');
+  const resultLabel = document.getElementById('studentPasswordResultLabel');
+  const resultValue = document.getElementById('studentPasswordResultValue');
+
+  if (titleEl) {
+    setMarqueeText(titleEl, `${displayName || uname} 비밀번호 조회`);
+  }
+  if (subtitleEl) {
+    setMarqueeText(subtitleEl, `@${uname} · 관리자 비밀번호를 입력하면 학생 비밀번호가 표시됩니다.`);
+  }
+  if (inputEl) {
+    inputEl.value = '';
+  }
+  if (resultBox) {
+    resultBox.classList.add('hidden');
+  }
+  if (resultLabel) resultLabel.textContent = '';
+  if (resultValue) resultValue.textContent = '';
+
+  backdrop.classList.remove('hidden', 'is-closing');
+  void backdrop.offsetWidth;
+  pushModalHistoryState('student-password');
+  requestAnimationFrame(updateAllMarquees);
+
+  setTimeout(() => {
+    if (inputEl) inputEl.focus();
+  }, 60);
+}
+
+function closeStudentPasswordModal(immediate = false, syncHistory = true) {
+  const backdrop = document.getElementById('studentPasswordModalBackdrop');
+  if (!backdrop) {
+    isPasswordRevealModalOpen = false;
+    isClosingPasswordRevealModal = false;
+    passwordRevealTarget = null;
+    return;
+  }
+
+  clearTimeout(passwordRevealModalCloseTimer);
+  passwordRevealModalCloseTimer = null;
+
+  if (immediate) {
+    isPasswordRevealModalOpen = false;
+    isClosingPasswordRevealModal = false;
+    passwordRevealTarget = null;
+    const inputEl = document.getElementById('studentPasswordAdminInput');
+    const resultBox = document.getElementById('studentPasswordResultBox');
+    if (inputEl) inputEl.value = '';
+    if (resultBox) resultBox.classList.add('hidden');
+    backdrop.classList.remove('is-closing');
+    backdrop.classList.add('hidden');
+    if (syncHistory) syncModalHistoryBack('student-password');
+    return;
+  }
+
+  if (!isPasswordRevealModalOpen || isClosingPasswordRevealModal) return;
+  isClosingPasswordRevealModal = true;
+  backdrop.classList.add('is-closing');
+  passwordRevealModalCloseTimer = setTimeout(() => {
+    isPasswordRevealModalOpen = false;
+    isClosingPasswordRevealModal = false;
+    passwordRevealTarget = null;
+    const inputEl = document.getElementById('studentPasswordAdminInput');
+    const resultBox = document.getElementById('studentPasswordResultBox');
+    if (inputEl) inputEl.value = '';
+    if (resultBox) resultBox.classList.add('hidden');
+    backdrop.classList.remove('is-closing');
+    backdrop.classList.add('hidden');
+    passwordRevealModalCloseTimer = null;
+    if (syncHistory) syncModalHistoryBack('student-password');
+  }, 240);
+}
+
+window.openStudentPasswordModal = openStudentPasswordModal;
 
 function getTipDirectionSign(rawDelta) {
   const s = String(rawDelta || '').trim();
@@ -582,10 +818,15 @@ function hasAnyOpenModal() {
   const rewardOpen = rewardModalBackdrop && !rewardModalBackdrop.classList.contains('hidden') && !isClosingRewardModal;
   const logoutOpen = isLogoutModalOpen && !isClosingLogoutModal;
   const dangerPwOpen = isDangerPasswordModalOpen && !isClosingDangerPasswordModal;
-  return Boolean(historyOpen || rewardOpen || logoutOpen || dangerPwOpen);
+  const studentPwOpen = isPasswordRevealModalOpen && !isClosingPasswordRevealModal;
+  return Boolean(historyOpen || rewardOpen || logoutOpen || dangerPwOpen || studentPwOpen);
 }
 
 function closeTopModalFromBackButton() {
+  if (isPasswordRevealModalOpen && !isClosingPasswordRevealModal) {
+    closeStudentPasswordModal(false, false);
+    return true;
+  }
   if (isDangerPasswordModalOpen && !isClosingDangerPasswordModal) {
     closeDangerPasswordModal(false, false);
     return true;
@@ -817,6 +1058,9 @@ if (dangerPasswordForm) {
           if (openStickerDrawerUsername === String(username)) openStickerDrawerUsername = null;
           if (rewardModalUsername === String(username)) closeRewardModal(true, false);
           if (historyModalUsername === String(username)) closeHistoryModal(true, false);
+          if (passwordRevealTarget && String(passwordRevealTarget.username) === String(username)) {
+            closeStudentPasswordModal(true, false);
+          }
         }
       });
     } else if (actionToRun.type === 'all') {
@@ -835,6 +1079,7 @@ if (dangerPasswordForm) {
           openStickerDrawerUsername = null;
           closeRewardModal(true, false);
           closeHistoryModal(true, false);
+          closeStudentPasswordModal(true, false);
         }
       });
     }
@@ -1294,6 +1539,10 @@ if (rewardModalBackdrop) {
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (isPasswordRevealModalOpen && !isClosingPasswordRevealModal) {
+    closeStudentPasswordModal(false, true);
+    return;
+  }
   if (isDangerPasswordModalOpen && !isClosingDangerPasswordModal) {
     closeDangerPasswordModal(false, true);
     return;
@@ -2414,6 +2663,7 @@ function logout(msg, options = {}) {
   closeRewardModal(true, false);
   closeLogoutModal(true, false);
   closeDangerPasswordModal(true, false);
+  closeStudentPasswordModal(true, false);
   clearTimeout(idleTimerId);
   idleTimerId = null;
   hideScreensaver(true);
@@ -3241,6 +3491,19 @@ function renderApprovedList() {
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="9" />
               <polyline points="12 7 12 12 15.5 14" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="btn-history-clock btn-password-lock"
+            ${isBatchStickerRunning ? 'disabled' : ''}
+            onclick="openStudentPasswordModal('${escapeJs(uname)}', '${escapeJs(displayName)}')"
+            aria-label="${escapeHtml(displayName)} 비밀번호 조회"
+            title="학생 비밀번호 조회"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
             </svg>
           </button>
         </div>
