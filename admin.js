@@ -933,6 +933,14 @@ function openDangerPasswordModal(actionSpec) {
     if (dangerPasswordPromptText) {
       dangerPasswordPromptText.textContent = `모든 학생(${actionSpec.totalCount}명)과 보유 스티커·상품·기록이 삭제됩니다. 관리자 비밀번호를 한 번 더 입력하세요.`;
     }
+  } else if (actionSpec && actionSpec.type === 'resetRecords') {
+    const labelName = actionSpec.name || `@${actionSpec.username}`;
+    if (dangerPasswordModalSubtitle) {
+      setMarqueeText(dangerPasswordModalSubtitle, `${labelName}(@${actionSpec.username}) 기록 지우기 · 관리자 비밀번호 재확인`);
+    }
+    if (dangerPasswordPromptText) {
+      dangerPasswordPromptText.textContent = `'${labelName}' 학생의 보유 스티커(0개 초기화), 보유 상품, 스티커 기록을 모두 지우려면 관리자 비밀번호를 한 번 더 입력하세요.`;
+    }
   } else if (actionSpec) {
     const labelName = actionSpec.name || `@${actionSpec.username}`;
     if (dangerPasswordModalSubtitle) {
@@ -1040,7 +1048,37 @@ if (dangerPasswordForm) {
 
     if (!actionToRun) return;
 
-    if (actionToRun.type === 'single') {
+    if (actionToRun.type === 'resetRecords') {
+      const { username, name } = actionToRun;
+      const labelName = name || `@${username}`;
+      await runBackgroundTask({
+        pendingText: `${labelName} 기록 지우기 중...`,
+        doneText: `${labelName} 스티커·상품·기록 초기화 완료!`,
+        failText: `${labelName} 기록 지우기에 실패했습니다.`,
+        requestPayload: {
+          action: 'resetStudentRecords',
+          username
+        },
+        onSuccess: () => {
+          serverHistoryByStudent.delete(String(username || '').trim().toLowerCase());
+          const targetStudent = approvedStudents.find(s => String(s.username) === String(username));
+          if (targetStudent) {
+            targetStudent.stickers = 0;
+            targetStudent.achievedRewards = [];
+            targetStudent.history = [];
+            targetStudent.stickerHistory = [];
+            targetStudent.stickerLogs = [];
+            targetStudent.logs = [];
+          }
+          if (rewardModalUsername === String(username)) {
+            renderRewardModal();
+          }
+          if (historyModalUsername === String(username).trim().toLowerCase()) {
+            renderHistoryModal();
+          }
+        }
+      });
+    } else if (actionToRun.type === 'single') {
       const { username, name } = actionToRun;
       const labelName = name || `@${username}`;
       await runBackgroundTask({
@@ -3730,6 +3768,7 @@ function renderDangerList() {
         </span>
       </div>
       <div class="action-group">
+        <button type="button" class="btn-danger-reset" onclick="confirmResetStudentRecords('${escapeJs(s.username)}', '${escapeJs(s.name)}')">기록 지우기</button>
         <button type="button" class="btn-danger-item" onclick="confirmDeleteSingleStudent('${escapeJs(s.username)}', '${escapeJs(s.name)}')">학생 삭제</button>
       </div>
     `;
@@ -3738,6 +3777,14 @@ function renderDangerList() {
 
   requestAnimationFrame(updateAllMarquees);
 }
+
+window.confirmResetStudentRecords = function(username, displayName) {
+  openDangerPasswordModal({
+    type: 'resetRecords',
+    username,
+    name: displayName
+  });
+};
 
 window.confirmDeleteSingleStudent = function(username, displayName) {
   openDangerPasswordModal({
