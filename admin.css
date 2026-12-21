@@ -2541,14 +2541,33 @@ input:focus, select:focus {
   font-weight: 500;
 }
 
-.btn-danger-item, .btn-danger-solid {
+.btn-danger-reset,
+.btn-danger-item,
+.btn-danger-solid {
   border: 2px solid var(--danger-text);
   border-radius: 12px;
   color: var(--white);
-  background: #C62828;
   box-shadow: 0 3px 0 var(--danger-text);
   white-space: nowrap;
   max-width: 100%;
+}
+
+.btn-danger-reset {
+  background: #E65100;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+}
+
+.btn-danger-reset:not(:disabled):hover {
+  box-shadow: 0 5px 0 var(--danger-text), 0 0 0 3px #FFE0B2;
+}
+
+.btn-danger-reset:not(:disabled):active {
+  box-shadow: 0 1px 0 var(--danger-text);
+}
+
+.btn-danger-item, .btn-danger-solid {
+  background: #C62828;
 }
 
 .btn-danger-item:not(:disabled):hover,
