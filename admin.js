@@ -3768,7 +3768,7 @@ function renderDangerList() {
         </span>
       </div>
       <div class="action-group">
-        <button type="button" class="btn-danger-reset" onclick="confirmResetStudentRecords('${escapeJs(s.username)}', '${escapeJs(s.name)}')">기록 지우기</button>
+        <button type="button" class="btn-danger-reset" onclick="confirmResetStudentRecords('${escapeJs(s.username)}', '${escapeJs(s.name)}')">기록 삭제</button>
         <button type="button" class="btn-danger-item" onclick="confirmDeleteSingleStudent('${escapeJs(s.username)}', '${escapeJs(s.name)}')">학생 삭제</button>
       </div>
     `;
