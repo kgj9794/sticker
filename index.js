@@ -982,7 +982,7 @@ function savePersistentSession(session, stickersCount = null) {
     const existing = loadPersistentSession();
     const resolvedStickers =
       stickersCount !== null && stickersCount !== undefined
-        ? Math.max(0, Number(stickersCount) || 0)
+        ? (Number(stickersCount) || 0)
         : (existing && existing.lastKnownStickers !== null && existing.lastKnownStickers !== undefined
             ? existing.lastKnownStickers
             : null);
@@ -1013,7 +1013,7 @@ function loadPersistentSession() {
       return {
         username: String(parsed.username),
         password: String(parsed.password),
-        lastKnownStickers: hasKnown ? Math.max(0, Number(parsed.lastKnownStickers)) : null
+        lastKnownStickers: hasKnown ? Number(parsed.lastKnownStickers) : null
       };
     }
   } catch (e) {
@@ -1188,11 +1188,28 @@ window.addEventListener('resize', () => {
   }
 });
 
+function appendMinusSignSlot() {
+  const signSlot = document.createElement('span');
+  signSlot.className = 'odometer-digit-slot odometer-minus-slot';
+  signSlot.style.display = 'inline-flex';
+  signSlot.style.alignItems = 'center';
+  signSlot.style.justifyContent = 'center';
+  signSlot.textContent = '-';
+  stickerOdometer.appendChild(signSlot);
+}
+
 function setOdometerStaticValue(targetNum) {
-  const safeTarget = Math.max(0, Math.floor(Number(targetNum) || 0));
-  const digitsStr = String(safeTarget);
-  stickerOdometer.setAttribute('aria-label', String(safeTarget));
+  const rawVal = Math.trunc(Number(targetNum) || 0);
+  const isNegative = rawVal < 0;
+  const absTarget = Math.abs(rawVal);
+  const digitsStr = String(absTarget);
+
+  stickerOdometer.setAttribute('aria-label', String(rawVal));
   stickerOdometer.innerHTML = '';
+
+  if (isNegative) {
+    appendMinusSignSlot();
+  }
 
   for (let i = 0; i < digitsStr.length; i++) {
     const finalDigit = Number(digitsStr[i]);
@@ -1216,10 +1233,17 @@ function setOdometerStaticValue(targetNum) {
 }
 
 function buildOdometerDigits(targetNum) {
-  const safeTarget = Math.max(0, Math.floor(Number(targetNum) || 0));
-  const digitsStr = String(safeTarget);
-  stickerOdometer.setAttribute('aria-label', String(safeTarget));
+  const rawVal = Math.trunc(Number(targetNum) || 0);
+  const isNegative = rawVal < 0;
+  const absTarget = Math.abs(rawVal);
+  const digitsStr = String(absTarget);
+
+  stickerOdometer.setAttribute('aria-label', String(rawVal));
   stickerOdometer.innerHTML = '';
+
+  if (isNegative) {
+    appendMinusSignSlot();
+  }
 
   const tracks = [];
   for (let i = 0; i < digitsStr.length; i++) {
@@ -1368,7 +1392,7 @@ function getOwnedRewardsList() {
 }
 
 function findUnshownAchievedRewards(count, rewards, rewardClaims) {
-  const safeCount = Math.max(0, Number(count) || 0);
+  const safeCount = Number(count) || 0;
   if (safeCount < 10) return [];
 
   const claims = normalizeRewardClaimsMap(rewardClaims);
@@ -1389,8 +1413,8 @@ function findUnshownAchievedRewards(count, rewards, rewardClaims) {
 }
 
 function findNewlyUnlockedOnRefresh(prevCount, nextCount, rewards, rewardClaims) {
-  const safePrev = Math.max(0, Number(prevCount) || 0);
-  const safeNext = Math.max(0, Number(nextCount) || 0);
+  const safePrev = Number(prevCount) || 0;
+  const safeNext = Number(nextCount) || 0;
   if (safeNext <= safePrev) {
     return findUnshownAchievedRewards(safeNext, rewards, rewardClaims);
   }
@@ -1798,7 +1822,7 @@ function enterBoardView(session, data, options = {}) {
     rewardUnlockQueue = [];
   }
 
-  const nextStickers = Math.max(0, Number(data.student && data.student.stickers) || 0);
+  const nextStickers = Number(data.student && data.student.stickers) || 0;
   logoutTapTimestamps = [];
   lastLogoutTriggerAt = 0;
   currentSession = session;
@@ -1969,7 +1993,7 @@ async function restoreSessionOnBoot() {
     });
 
     if (data.status === 'success') {
-      const restoredCount = Math.max(0, Number(data.student && data.student.stickers) || 0);
+      const restoredCount = Number(data.student && data.student.stickers) || 0;
       const hasPrevCount = saved.lastKnownStickers !== null && saved.lastKnownStickers !== undefined;
       const stickerChangedOnReload = hasPrevCount && saved.lastKnownStickers !== restoredCount;
       const unshownRewards = findUnshownAchievedRewards(
@@ -2270,7 +2294,7 @@ loginForm.addEventListener('submit', async (e) => {
     });
 
     if (data.status === 'success') {
-      const loginCount = Math.max(0, Number(data.student && data.student.stickers) || 0);
+      const loginCount = Number(data.student && data.student.stickers) || 0;
       const unshownRewardsForLogin = findUnshownAchievedRewards(
         loginCount,
         data.rewards || {},
@@ -2306,7 +2330,7 @@ loginForm.addEventListener('submit', async (e) => {
 
 async function refreshMyBoard() {
   if (!currentSession || isRefreshingBoard) return;
-  const prevCount = Math.max(0, Number(currentState.stickers) || 0);
+  const prevCount = Number(currentState.stickers) || 0;
   setRefreshButtonSpinning(true);
   showToast('새로고침 요청', 2000);
   showActionLoadingOverlay();
@@ -2320,7 +2344,7 @@ async function refreshMyBoard() {
 
     if (data.status === 'success') {
       const doneTime = formatNowKorean();
-      const nextCount = Math.max(0, Number(data.student && data.student.stickers) || 0);
+      const nextCount = Number(data.student && data.student.stickers) || 0;
       const nextGoalCount = Number(data.goalCount) || 30;
       const nextRewards = data.rewards || {};
       const nextStickerTips = Array.isArray(data.stickerTips)
@@ -2466,9 +2490,9 @@ function createStickerImage(altText = '스티커', fallbackText = '★', slotNum
 }
 
 function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
-  const count = Math.max(0, Number(student.stickers) || 0);
+  const count = Number(student.stickers) || 0;
   const safeGoal = Math.max(1, Number(goalCount) || 30);
-  const percent = Math.min(100, Math.round((count / safeGoal) * 100));
+  const percent = Math.max(0, Math.min(100, Math.round((count / safeGoal) * 100)));
 
   const isFirstRender = !hasRenderedBoardOnce;
   const prevCount = lastRenderedStickerCount === null ? 0 : lastRenderedStickerCount;
@@ -2501,7 +2525,7 @@ function renderBoard(student, goalCount, rewards, logs, rewardClaims = {}) {
   const totalRows = Math.max(1, Math.ceil(maxStickerNum / 10));
   stickerRowsContainer.innerHTML = '';
 
-  const newlyAddedStart = !isFirstRender && count > prevCount ? prevCount + 1 : null;
+  const newlyAddedStart = !isFirstRender && count > prevCount ? Math.max(1, prevCount + 1) : null;
   const hasRemovedStickers = !isFirstRender && count < prevCount;
   const removedStart = hasRemovedStickers ? count + 1 : null;
   const removedEnd = hasRemovedStickers ? prevCount : null;
