@@ -1614,13 +1614,19 @@ input:focus, select:focus {
 }
 
 .batch-sticker-trigger-wrap {
-  margin-top: 8px;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
   gap: 8px;
-  max-width: 100%;
   min-width: 0;
+}
+
+.batch-sticker-trigger-wrap .batch-sticker-toggle-btn {
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 5px;
+  font-size: clamp(13px, 2.7vw, 15px);
+  white-space: normal;
+  word-break: keep-all;
 }
 
 .batch-sticker-toggle-btn.is-active {
@@ -1643,31 +1649,39 @@ input:focus, select:focus {
 
 .batch-panel-top {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
+  align-items: center;
   flex-wrap: wrap;
-  min-width: 0;
+  gap: 8px 12px;
 }
 
-.batch-panel-top > div {
-  min-width: 0;
-  flex: 1;
-}
-
-.batch-panel-title {
-  font-family: 'Jua', sans-serif;
-  font-size: 1.05rem;
+#batchSelectAllBtn {
+  order: 1;
+  margin-left: auto;
+  background: white;
+  min-height: 40px;
+  min-width: 94px;
   color: var(--outline-brown);
-  display: block;
-  white-space: nowrap;
+  border-color: var(--outline-brown);
 }
 
-.batch-panel-sub {
-  font-size: 0.78rem;
+#batchSelectedSummary {
   color: var(--outline-brown);
-  margin-top: 2px;
-  white-space: nowrap;
+  font-size: .92rem;
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums;
+}
+
+#applyBatchStickerBtn {
+  width: 100%;
+  min-height: 42px;
+  white-space: normal;
+}
+
+#applyBatchStickerBtn:disabled {
+  background: var(--ribbon-blue-soft);
+  color: var(--outline-brown);
+  box-shadow: none;
+  cursor: default;
 }
 
 .pending-select-actions {
@@ -2901,4 +2915,46 @@ input:focus, select:focus {
     gap: 18px;
     align-items: start;
   }
+}
+
+#rewardTools {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  background: var(--pink-bg);
+  padding: 12px;
+  border-radius: 16px;
+  margin: 10px 0;
+}
+#rewardSummary { margin-right: auto; font-size: 14px; }
+.unused-rewards {
+  border: 1px solid #f4c9dc;
+  border-radius: 16px;
+  overflow: hidden;
+  background: white;
+}
+.unused-rewards label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 16px 12px 32px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.unused-rewards label:first-child {
+  background: var(--pink-bg);
+  font-weight: 700;
+  padding-left: 14px;
+}
+.unused-rewards label + label { border-top: 1px solid #fce4ee; }
+.unused-rewards label:has(:checked) { background: #ffe1ef; color: #95235b; }
+.unused-rewards input[type=checkbox] {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  margin: 0;
+  accent-color: #cf397a;
 }
