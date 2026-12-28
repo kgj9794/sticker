@@ -265,24 +265,17 @@
                   />
                 </div>
                 <div class="batch-sticker-trigger-wrap">
-                  <button type="button" id="toggleBatchStickerBtn" class="btn-ribbon btn-sm batch-sticker-toggle-btn">
-                    학생 스티커 일괄 수정 모드 OFF
+                  <button type="button" id="toggleBatchStickerBtn" aria-pressed="false" aria-controls="batchStickerPanel" class="btn-ribbon btn-sm batch-sticker-toggle-btn">
+                    스티커 일괄 수정 OFF
                   </button>
-                  <button type="button" id="batchSelectAllBtn" class="btn-outline btn-sm hidden">전체 선택</button>
+                  <button type="button" id="rewardToggle" class="btn-ribbon btn-sm batch-sticker-toggle-btn" aria-pressed="false" aria-controls="rewardTools approvedList">상품 우선으로 보기 OFF</button>
                 </div>
               </div>
 
               <div id="batchStickerPanel" class="batch-sticker-panel hidden" role="region" aria-label="학생 스티커 일괄 수정">
                 <div class="batch-panel-top">
-                  <div>
-                    <strong class="batch-panel-title">학생 스티커 일괄 수정</strong>
-                    <p id="batchSelectedSummary" class="batch-panel-sub marquee-viewport" data-marquee="true">
-                      <span class="marquee-track">
-                        <span class="marquee-text">선택된 학생 0명 · 같은 사유와 같은 수량으로 일괄 반영됩니다.</span>
-                        <span class="marquee-text marquee-clone" aria-hidden="true"></span>
-                      </span>
-                    </p>
-                  </div>
+                  <button type="button" id="batchSelectAllBtn" class="btn-outline btn-sm hidden" aria-controls="approvedList">전체 선택</button>
+                  <strong id="batchSelectedSummary" aria-live="polite">0명 선택</strong>
                 </div>
 
                 <div class="sticker-drawer-grid">
@@ -310,10 +303,15 @@
                 </div>
 
                 <div class="sticker-drawer-actions">
-                  <button type="button" id="applyBatchStickerBtn" class="btn-primary btn-sm hidden">일괄로 해당 스티커로 반영하기 (+1)</button>
+                  <button type="button" id="applyBatchStickerBtn" class="btn-primary btn-sm" disabled>학생을 선택하세요</button>
                 </div>
               </div>
 
+              <div id="rewardTools" class="hidden">
+                <strong id="rewardSummary" aria-live="polite"></strong>
+                <button type="button" id="rewardAll" class="btn-outline btn-sm">전체 선택</button>
+                <button type="button" id="rewardApply" class="btn-ribbon btn-sm" disabled>선택 상품 사용 처리</button>
+              </div>
               <div id="approvedList" class="card-list"></div>
             </div>
           </div>
