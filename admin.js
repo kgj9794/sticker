@@ -1599,7 +1599,154 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* 학생 스티커 일괄 수정 패널 제어 */
+const rewardToggle = document.getElementById('rewardToggle');
+const rewardTools = document.getElementById('rewardTools');
+const rewardAll = document.getElementById('rewardAll');
+const rewardApply = document.getElementById('rewardApply');
+const rewardSummary = document.getElementById('rewardSummary');
+let rewardView = false;
+let rewardJob = null;
+const rewardSelection = new Set();
+
+function visibleRewards() {
+  return getFilteredApprovedStudents().flatMap(student =>
+    (student.achievedRewards || [])
+      .filter(r => String(r.status).toLowerCase() === 'owned')
+      .map(reward => ({
+        student, reward,
+        key: JSON.stringify([student.username, Number(reward.milestone)])
+      }))
+  );
+}
+
+function syncRewardView() {
+  rewardToggle.disabled = isBatchStickerRunning || !!rewardJob;
+  rewardToggle.setAttribute('aria-pressed', String(rewardView));
+  rewardToggle.classList.toggle('is-active', rewardView);
+  rewardToggle.textContent = '상품 우선으로 보기 ' + (rewardView ? 'ON' : 'OFF');
+  rewardTools.classList.toggle('hidden', !rewardView);
+  approvedSearchInput.disabled = !!rewardJob;
+}
+
+rewardToggle.addEventListener('click', () => {
+  if (rewardJob || isBatchStickerRunning) return;
+  rewardView = !rewardView;
+  rewardSelection.clear();
+  isBatchStickerOpen = false;
+  openStickerDrawerUsername = null;
+  syncBatchStickerUI();
+  renderApprovedList();
+});
+
+function renderRewardView() {
+  const items = visibleRewards();
+  const keys = new Set(items.map(i => i.key));
+  for (const key of rewardSelection) if (!keys.has(key)) rewardSelection.delete(key);
+  const groups = new Map();
+  for (const item of items) {
+    if (!groups.has(item.student)) groups.set(item.student, []);
+    groups.get(item.student).push(item);
+  }
+  approvedCount.textContent = groups.size + '명';
+  if (!items.length) {
+    approvedList.innerHTML = '<p class="empty-msg">미사용 상품을 보유한 학생이 없습니다.</p>';
+  }
+
+  const boxes = [];
+  function update() {
+    let students = 0;
+    for (const {box, rows, parent} of boxes) {
+      const count = rows.filter(i => rewardSelection.has(i.key)).length;
+      box.checked = count === rows.length;
+      box.indeterminate = count > 0 && !box.checked;
+      if (parent && count) students++;
+    }
+    const n = rewardSelection.size;
+    rewardSummary.textContent = `미사용 ${items.length}개 · 선택 ${students}명 ${n}개`;
+    rewardAll.textContent = n && n === items.length ? '전체 해제' : '전체 선택';
+    rewardAll.disabled = !items.length || !!rewardJob;
+    rewardApply.disabled = !n || !!rewardJob;
+    rewardApply.textContent = rewardJob ? '사용 처리 중…' : `선택 상품 사용 처리 (${n})`;
+  }
+  function select(rows, checked) {
+    if (rewardJob) return;
+    for (const {key} of rows) {
+      if (checked) rewardSelection.add(key);
+      else rewardSelection.delete(key);
+    }
+    update();
+  }
+  function option(card, rows, title, parent = false) {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.disabled = !!rewardJob;
+    box.onchange = () => select(rows, box.checked);
+    boxes.push({box, rows, parent});
+    label.append(box, title);
+    card.append(label);
+  }
+  rewardAll.onclick = () => select(items, rewardSelection.size !== items.length);
+  for (const [s, rows] of groups) {
+    const card = document.createElement('div');
+    card.className = 'unused-rewards';
+    option(card, rows, `${s.name || s.username} (@${s.username}) · 미사용 ${rows.length}개`, true);
+    for (const i of rows) {
+      option(card, [i], `${i.reward.milestone}개 달성 · ${i.reward.rewardTitle}`);
+    }
+    approvedList.append(card);
+  }
+  update();
+}
+
+rewardApply.addEventListener('click', async () => {
+  if (!rewardView || rewardJob) return;
+  const targets = visibleRewards().filter(i => rewardSelection.has(i.key));
+  const total = targets.length;
+  const count = new Set(targets.map(i => i.student.username)).size;
+  if (!total || !confirm(`학생 ${count}명의 선택 상품 ${total}개를 사용 처리할까요?`)) return;
+  const job = rewardJob = {};
+  const banner = createStatusTask('선택 상품 사용 처리 중…');
+  let done = 0;
+  syncBatchStickerUI();
+  renderApprovedList();
+  try {
+    for (const {student, reward, key} of targets) {
+      banner.update(`상품 사용 처리 중 (${done + 1}/${total})`);
+      const res = await callApi({
+        action: 'adminSetRewardStatus', password: adminPassword,
+        username: student.username, milestone: Number(reward.milestone), rewardStatus: 'USED'
+      });
+      if (rewardJob !== job) return;
+      if (res?.status === 'unauthorized') {
+        logout('관리자 인증이 필요합니다.', {skipConfirm: true});
+        return;
+      }
+      if (res?.status !== 'success') throw new Error(res?.message || '상품 상태를 확인해 주세요.');
+      reward.status = 'used';
+      rewardSelection.delete(key);
+      done++;
+    }
+  } catch (error) {
+    console.error(error);
+  } finally {
+    if (rewardJob === job) {
+      const refreshed = await loadAdminData({silent: true});
+      if (rewardJob === job) {
+        rewardJob = null;
+        syncBatchStickerUI();
+        renderApprovedList();
+        if (!refreshed) banner.fail(`${total}개 중 ${done}개 처리 확인. 새로고침 후 확인해 주세요.`, 6000);
+        else if (done < total) banner.fail(`${total}개 중 ${done}개 처리 확인 후 중단됐어요. 남은 상품을 확인해 주세요.`, 6000);
+        else banner.complete(`상품 ${done}개 사용 처리 완료!`, TOAST_DURATION_MS);
+      }
+    }
+    if (rewardJob !== job && !adminPassword) banner.fail('상품 처리가 중단됐어요.', 3000);
+  }
+});
+
 function syncBatchStickerUI() {
+  syncRewardView();
   const reasons = getReasonOptions();
   const defaultReason = reasons[0] || '참 잘했어요';
   if (!reasons.includes(batchReason)) {
@@ -1609,10 +1756,11 @@ function syncBatchStickerUI() {
 
   if (toggleBatchStickerBtn) {
     toggleBatchStickerBtn.classList.toggle('is-active', isBatchStickerOpen);
+    toggleBatchStickerBtn.setAttribute('aria-pressed', String(isBatchStickerOpen));
     toggleBatchStickerBtn.textContent = isBatchStickerOpen
-      ? '학생 스티커 일괄 수정 모드 OFF'
-      : '학생 스티커 일괄 수정 모드 ON';
-    toggleBatchStickerBtn.disabled = isBatchStickerRunning;
+      ? '스티커 일괄 수정 ON'
+      : '스티커 일괄 수정 OFF';
+    toggleBatchStickerBtn.disabled = isBatchStickerRunning || !!rewardJob;
   }
 
   if (batchStickerPanel) {
@@ -1651,24 +1799,26 @@ function syncBatchStickerUI() {
   );
 
   const count = selectedBatchUsernames.size;
-  if (batchSelectedSummary) {
-    setMarqueeText(
-      batchSelectedSummary,
-      `선택된 학생 ${count}명 · 같은 사유와 같은 수량(${deltaLabel})으로 일괄 반영됩니다.`
-    );
-  }
-
   const filtered = getFilteredApprovedStudents();
+  const searching = !!approvedSearchQuery.trim();
+  if (batchSelectedSummary) {
+    const hiddenCount = count - filtered.filter(s => selectedBatchUsernames.has(String(s.username))).length;
+    batchSelectedSummary.textContent = count + '명 선택' +
+      (hiddenCount ? ' (검색 외 ' + hiddenCount + '명 포함)' : '');
+  }
   const allFilteredSelected = filtered.length > 0 && filtered.every(s => selectedBatchUsernames.has(String(s.username)));
   if (batchSelectAllBtn) {
     batchSelectAllBtn.classList.toggle('hidden', !isBatchStickerOpen);
-    batchSelectAllBtn.textContent = allFilteredSelected ? '선택 해제' : '전체 선택';
+    batchSelectAllBtn.textContent = searching
+      ? (allFilteredSelected ? '검색 결과 해제' : '검색 결과 선택')
+      : (allFilteredSelected ? '전체 해제' : '전체 선택');
     batchSelectAllBtn.disabled = isBatchStickerRunning || filtered.length === 0;
   }
 
   if (applyBatchStickerBtn) {
-    applyBatchStickerBtn.classList.toggle('hidden', count === 0);
-    applyBatchStickerBtn.textContent = `일괄로 해당 스티커로 반영하기 (${deltaLabel})`;
+    applyBatchStickerBtn.textContent = count
+      ? count + '명에게 스티커 ' + deltaLabel + '개 적용'
+      : '학생을 선택하세요';
     applyBatchStickerBtn.disabled = isBatchStickerRunning || count === 0;
   }
 }
@@ -1688,6 +1838,9 @@ window.toggleBatchStudentSelect = function(username, checked) {
 if (toggleBatchStickerBtn) {
   toggleBatchStickerBtn.addEventListener('click', () => {
     if (isBatchStickerRunning) return;
+    if (rewardJob) return;
+    rewardView = false;
+    rewardSelection.clear();
     isBatchStickerOpen = !isBatchStickerOpen;
     if (isBatchStickerOpen) {
       openStickerDrawerUsername = null;
@@ -2717,6 +2870,10 @@ function logout(msg, options = {}) {
   selectedPendingUsernames.clear();
   selectedBatchUsernames.clear();
   serverHistoryByStudent.clear();
+  rewardView = false;
+  rewardJob = null;
+  rewardSelection.clear();
+  syncRewardView();
   isBatchStickerOpen = false;
   isTipsEditMode = false;
   tipsDraftSnapshot = null;
@@ -3441,6 +3598,7 @@ function renderApprovedList() {
   if (approvedCount) approvedCount.textContent = `${approvedStudents.length}명`;
   if (!approvedList) return;
   approvedList.innerHTML = '';
+  if (rewardView) return renderRewardView();
 
   if (approvedStudents.length === 0) {
     approvedList.innerHTML = '<p class="empty-msg">승인된 학생이 아직 없습니다.</p>';
@@ -3505,46 +3663,48 @@ function renderApprovedList() {
           </div>
         </div>
 
-        <div class="student-controls-group">
-          <button
-            type="button"
-            class="btn-sticker-change ${isDrawerOpen ? 'is-open' : ''}"
-            ${isBatchStickerRunning ? 'disabled' : ''}
-            onclick="toggleStickerDrawer('${escapeJs(uname)}')"
-          >스티커 변경</button>
-          <button
-            type="button"
-            class="btn-reward-toggle"
-            ${isBatchStickerRunning ? 'disabled' : ''}
-            onclick="openRewardModal('${escapeJs(uname)}')"
-          >상품 (미사용 ${rewardCounts.unused} / 사용 ${rewardCounts.used})</button>
-          <button
-            type="button"
-            class="btn-history-clock"
-            ${isBatchStickerRunning ? 'disabled' : ''}
-            onclick="openHistoryModal('${escapeJs(uname)}')"
-            aria-label="${escapeHtml(displayName)} 스티커 히스토리 보기"
-            title="스티커 부여/회수 히스토리"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <polyline points="12 7 12 12 15.5 14" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="btn-history-clock btn-password-lock"
-            ${isBatchStickerRunning ? 'disabled' : ''}
-            onclick="openStudentPasswordModal('${escapeJs(uname)}', '${escapeJs(displayName)}')"
-            aria-label="${escapeHtml(displayName)} 비밀번호 조회"
-            title="학생 비밀번호 조회"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="4" y="11" width="16" height="10" rx="2" />
-              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-            </svg>
-          </button>
-        </div>
+        ${isBatchStickerOpen ? '' : `
+          <div class="student-controls-group">
+            <button
+              type="button"
+              class="btn-sticker-change ${isDrawerOpen ? 'is-open' : ''}"
+              ${isBatchStickerRunning ? 'disabled' : ''}
+              onclick="toggleStickerDrawer('${escapeJs(uname)}')"
+            >스티커 변경</button>
+            <button
+              type="button"
+              class="btn-reward-toggle"
+              ${isBatchStickerRunning ? 'disabled' : ''}
+              onclick="openRewardModal('${escapeJs(uname)}')"
+            >상품 (미사용 ${rewardCounts.unused} / 사용 ${rewardCounts.used})</button>
+            <button
+              type="button"
+              class="btn-history-clock"
+              ${isBatchStickerRunning ? 'disabled' : ''}
+              onclick="openHistoryModal('${escapeJs(uname)}')"
+              aria-label="${escapeHtml(displayName)} 스티커 히스토리 보기"
+              title="스티커 부여/회수 히스토리"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <polyline points="12 7 12 12 15.5 14" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="btn-history-clock btn-password-lock"
+              ${isBatchStickerRunning ? 'disabled' : ''}
+              onclick="openStudentPasswordModal('${escapeJs(uname)}', '${escapeJs(displayName)}')"
+              aria-label="${escapeHtml(displayName)} 비밀번호 조회"
+              title="학생 비밀번호 조회"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="11" width="16" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+            </button>
+          </div>
+        `}
       </div>
 
       ${isDrawerOpen ? `
