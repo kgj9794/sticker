@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="admin.css?v=idle12-note2" />
+  <link rel="stylesheet" href="admin.css?v=sticker-live5" />
 </head>
 <body>
   <section id="loginSection" class="login-wrap">
@@ -251,7 +251,7 @@
                   <h3>승인된 학생 목록 <span id="approvedCount" class="count-pill">0명</span></h3>
                   <p class="helper-text marquee-viewport" data-marquee="true">
                     <span class="marquee-track">
-                      <span class="marquee-text">이름 또는 아이디로 조회하고, 스티커 변경, 상품 팝업, 히스토리 팝업을 이용하세요.</span>
+                      <span class="marquee-text">이름, 아이디, 메모로 조회하고, 스티커 변경, 상품 팝업, 히스토리 팝업을 이용하세요.</span>
                       <span class="marquee-text marquee-clone" aria-hidden="true"></span>
                     </span>
                   </p>
@@ -260,8 +260,8 @@
                   <input
                     type="search"
                     id="approvedSearchInput"
-                    placeholder="승인된 학생 이름 또는 아이디 조회"
-                    aria-label="승인된 학생 이름 또는 아이디 조회"
+                    placeholder="승인된 학생 이름, 아이디, 메모 검색"
+                    aria-label="승인된 학생 이름, 아이디, 메모 검색"
                   />
                 </div>
                 <div class="batch-sticker-trigger-wrap">
@@ -637,6 +637,42 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+  <div id="stickerModal" class="modal-backdrop hidden">
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="stickerTitle" aria-describedby="stickerStudent">
+      <div class="modal-header">
+        <div>
+          <h3 id="stickerTitle">스티커 변경</h3>
+          <p id="stickerStudent" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="modal-close-btn" id="closeSticker" aria-label="스티커 변경 닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="sticker-drawer-grid">
+          <div class="sticker-field-group">
+            <label class="sticker-field-label" for="stickerReason">스티커 사유</label>
+            <select id="stickerReason"></select>
+            <input id="stickerCustom" class="custom-reason-input hidden" type="text"
+              aria-label="기타 사유" placeholder="기타 사유를 자유롭게 입력하세요">
+          </div>
+          <div class="sticker-field-group">
+            <span class="sticker-field-label">스티커 부여/회수</span>
+            <div id="stickerWheel" class="delta-wheel-box">
+              <button id="stickerMinus" type="button" class="delta-wheel-btn" aria-label="스티커 수량 감소">−</button>
+              <div class="delta-wheel-center" title="마우스 드래그 또는 휠로 조절하세요 (0 제외)">
+                <span id="stickerDelta" class="delta-wheel-val is-plus" aria-live="polite">+1</span>
+                <span class="delta-wheel-hint">드래그·휠 ↑↓ · 0 제외</span>
+              </div>
+              <button id="stickerPlus" type="button" class="delta-wheel-btn" aria-label="스티커 수량 증가">+</button>
+            </div>
+          </div>
+        </div>
+        <div class="sticker-drawer-actions">
+          <button type="button" id="stickerApply" class="btn-primary btn-sm">해당 스티커로 반영하기 (+1)</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
   <dialog id="memoDialog" aria-labelledby="memoTitle">
     <form id="memoForm">
       <h3 id="memoTitle">비고 메모</h3>
@@ -650,6 +686,6 @@
       </div>
     </form>
   </dialog>
-  <script src="admin.js?v=idle12-note2"></script>
+  <script src="admin.js?v=sticker-live5"></script>
 </body>
 </html>
