@@ -213,6 +213,21 @@ async function recheckAdmin(confirmPassword, username) {
   return null;
 }
 
+function setPasswordResultVisible(visible) {
+  const form = document.getElementById('studentPasswordVerifyForm');
+  const input = document.getElementById('studentPasswordAdminInput');
+  const cancel = document.getElementById('cancelStudentPasswordModalBtn');
+  const subtitle = document.getElementById('studentPasswordModalSubtitle');
+  input.value = '';
+  input.disabled = visible;
+  form.querySelector('.sticker-field-group').classList.toggle('hidden', visible);
+  form.querySelector('button[type="submit"]').classList.toggle('hidden', visible);
+  subtitle.classList.toggle('hidden', visible);
+  document.getElementById('studentPasswordResultBox').classList.toggle('hidden', !visible);
+  cancel.textContent = visible ? '닫기' : '취소';
+  if (visible) cancel.focus();
+}
+
 function ensureStudentPasswordModal() {
   let backdrop = document.getElementById('studentPasswordModalBackdrop');
   if (backdrop) return backdrop;
@@ -289,7 +304,6 @@ function ensureStudentPasswordModal() {
     formEl.addEventListener('submit', async (e) => {
       e.preventDefault();
       const inputEl = document.getElementById('studentPasswordAdminInput');
-      const resultBox = document.getElementById('studentPasswordResultBox');
       const resultLabel = document.getElementById('studentPasswordResultLabel');
       const resultValue = document.getElementById('studentPasswordResultValue');
 
@@ -303,7 +317,7 @@ function ensureStudentPasswordModal() {
       const target = passwordRevealTarget;
       if (!target) return;
       const result = await recheckAdmin(enteredPw, target.username);
-      if (!result || target !== passwordRevealTarget) return;
+      if (!result || target !== passwordRevealTarget || isClosingPasswordRevealModal) return;
       const student = target
         ? approvedStudents.find(s => String(s.username) === String(target.username)) || target
         : null;
@@ -317,12 +331,7 @@ function ensureStudentPasswordModal() {
       if (resultValue) {
         resultValue.textContent = pwVal || '등록된 비밀번호 정보가 없습니다.';
       }
-      if (resultBox) {
-        resultBox.classList.remove('hidden');
-      }
-      if (inputEl) {
-        inputEl.value = '';
-      }
+      setPasswordResultVisible(true);
       requestAnimationFrame(updateAllMarquees);
     });
   }
@@ -347,7 +356,6 @@ function openStudentPasswordModal(username, displayName) {
   const titleEl = document.getElementById('studentPasswordModalTitle');
   const subtitleEl = document.getElementById('studentPasswordModalSubtitle');
   const inputEl = document.getElementById('studentPasswordAdminInput');
-  const resultBox = document.getElementById('studentPasswordResultBox');
   const resultLabel = document.getElementById('studentPasswordResultLabel');
   const resultValue = document.getElementById('studentPasswordResultValue');
 
@@ -357,12 +365,7 @@ function openStudentPasswordModal(username, displayName) {
   if (subtitleEl) {
     setMarqueeText(subtitleEl, `@${uname} · 관리자 비밀번호를 입력하면 학생 비밀번호가 표시됩니다.`);
   }
-  if (inputEl) {
-    inputEl.value = '';
-  }
-  if (resultBox) {
-    resultBox.classList.add('hidden');
-  }
+  setPasswordResultVisible(false);
   if (resultLabel) resultLabel.textContent = '';
   if (resultValue) resultValue.textContent = '';
 
@@ -811,10 +814,11 @@ function hasAnyOpenModal() {
   const logoutOpen = isLogoutModalOpen && !isClosingLogoutModal;
   const dangerPwOpen = isDangerPasswordModalOpen && !isClosingDangerPasswordModal;
   const studentPwOpen = isPasswordRevealModalOpen && !isClosingPasswordRevealModal;
-  return Boolean(historyOpen || rewardOpen || logoutOpen || dangerPwOpen || studentPwOpen);
+  return Boolean(openStickerDrawerUsername || historyOpen || rewardOpen || logoutOpen || dangerPwOpen || studentPwOpen);
 }
 
 function closeTopModalFromBackButton() {
+  if (openStickerDrawerUsername) { closeStickerModal(false, false); return true; }
   if (isPasswordRevealModalOpen && !isClosingPasswordRevealModal) {
     closeStudentPasswordModal(false, false);
     return true;
@@ -1489,6 +1493,10 @@ function closeRewardModal(immediate = false, syncHistory = true) {
   }, 240);
 }
 
+function rewardDateTime(value) {
+  return escapeHtml(String(value || '').trim() || '기록 없음');
+}
+
 function renderRewardModal() {
   if (!rewardModalUsername || !rewardModalBody) return;
   const student = approvedStudents.find(s => String(s.username) === rewardModalUsername);
@@ -1526,13 +1534,19 @@ function renderRewardModal() {
         return `
           <div class="reward-chip ${isUsed ? 'is-used' : ''}">
             <div class="reward-chip-info">
-              <span class="reward-chip-label marquee-viewport" data-marquee="true">
-                <span class="marquee-track">
-                  <span class="marquee-text">${Number(r.milestone)}개 · ${escapeHtml(r.rewardTitle)}</span>
-                  <span class="marquee-text marquee-clone" aria-hidden="true"></span>
+              <div class="reward-heading">
+                <span class="reward-chip-label marquee-viewport" data-marquee="true">
+                  <span class="marquee-track">
+                    <span class="marquee-text">${Number(r.milestone)}개 · ${escapeHtml(r.rewardTitle)}</span>
+                    <span class="marquee-text marquee-clone" aria-hidden="true"></span>
+                  </span>
                 </span>
-              </span>
-              <span class="reward-chip-state">[${stateText}]</span>
+                <span class="reward-chip-state">[${stateText}]</span>
+              </div>
+              <div class="reward-dates">
+                <span>받은 날 · ${rewardDateTime(r.claimedAt)}</span>
+                ${isUsed ? '<span>사용한 날 · ' + rewardDateTime(r.usedAt) + '</span>' : ''}
+              </div>
             </div>
             <button
               type="button"
@@ -1561,6 +1575,7 @@ if (rewardModalBackdrop) {
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (openStickerDrawerUsername) return closeStickerModal();
   if (isPasswordRevealModalOpen && !isClosingPasswordRevealModal) {
     closeStudentPasswordModal(false, true);
     return;
@@ -1914,8 +1929,14 @@ if (applyBatchStickerBtn) {
     const confirmed = confirm(`선택한 학생 ${targets.length}명에게 '${reason}' 사유로 스티커 ${deltaLabel}개를 일괄 반영할까요?`);
     if (!confirmed) return;
 
+    if (targets.some(key => pendingStickerCounts.has(key))) {
+      showToast('저장 중인 학생이 있습니다. 완료 후 다시 시도해 주세요.');
+      return;
+    }
+    const batchToken = adminToken;
     isBatchStickerRunning = true;
     syncBatchStickerUI();
+    renderApprovedList();
 
     const taskBanner = createStatusTask(`학생 ${targets.length}명 스티커(${deltaLabel}) 일괄 반영 중...`);
     let successCount = 0;
@@ -1926,7 +1947,8 @@ if (applyBatchStickerBtn) {
         const uname = targets[i];
         taskBanner.update(`학생 스티커(${deltaLabel}) 일괄 반영 중... (${i + 1}/${targets.length})`);
 
-        const res = await callApi({
+        if (batchToken !== adminToken) return;
+        const res = await saveStickerCount({
           action: 'updateSticker',
           username: uname,
           delta,
@@ -1952,6 +1974,8 @@ if (applyBatchStickerBtn) {
 
         successCount += 1;
         selectedBatchUsernames.delete(uname);
+        syncBatchStickerUI();
+        renderApprovedList();
       }
 
       if (successCount > 0 || stoppedWithError) {
@@ -1964,6 +1988,7 @@ if (applyBatchStickerBtn) {
     } catch (err) {
       console.error(err);
       taskBanner.fail((err && err.message) || '일괄 스티커 반영 중 오류 발생', TOAST_DURATION_MS);
+      if (batchToken === adminToken) await loadAdminData({silent:true});
     } finally {
       isBatchStickerRunning = false;
       syncBatchStickerUI();
@@ -1992,38 +2017,33 @@ function attachDragDeltaControl(targetEl, getCurrentVal, setNextVal) {
     return normalizeNonZeroDelta(candidate, startVal);
   };
 
-  const onMouseDown = (e) => {
-    if (e.button !== 0) return;
-    if (e.target && e.target.closest('button')) return;
+  let activeId = null;
+  const stop = e => {
+    if (activeId !== e.pointerId) return;
+    activeId = null;
+    dragging = false;
+    document.body.style.cursor = '';
+  };
+  targetEl.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || activeId !== null || e.target.closest('button')) return;
+    e.preventDefault();
+    activeId = e.pointerId;
+    targetEl.setPointerCapture(activeId);
     dragging = true;
     moved = false;
     startCoord = e.clientY - e.clientX * 0.45;
     startVal = normalizeNonZeroDelta(getCurrentVal(), 1);
     document.body.style.cursor = 'ns-resize';
-  };
-
-  const onMouseMove = (e) => {
-    if (!dragging) return;
-    const currentCoord = e.clientY - e.clientX * 0.45;
-    const diff = startCoord - currentCoord;
-    if (Math.abs(diff) >= 6) {
-      moved = true;
-    }
-    if (moved) {
-      const nextVal = computeFromOffset(diff);
-      setNextVal(nextVal);
-    }
-  };
-
-  const onMouseUp = () => {
-    if (!dragging) return;
-    dragging = false;
-    document.body.style.cursor = '';
-  };
-
-  targetEl.addEventListener('mousedown', onMouseDown);
-  window.addEventListener('mousemove', onMouseMove);
-  window.addEventListener('mouseup', onMouseUp);
+  });
+  targetEl.addEventListener('pointermove', e => {
+    if (!dragging || activeId !== e.pointerId) return;
+    const diff = startCoord - (e.clientY - e.clientX * 0.45);
+    if (Math.abs(diff) >= 6) moved = true;
+    if (moved) setNextVal(computeFromOffset(diff));
+  });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    targetEl.addEventListener(name, stop);
+  }
 }
 
 /* 우측 상단 스택형 상태 알림바 관리 */
@@ -2476,6 +2496,61 @@ async function callApi(payload) {
   }
 }
 
+// 저장 중인 수량은 서버 데이터와 분리해 새로고침 중에도 중복 가산하지 않는다.
+const pendingStickerCounts = new Map();
+const stickerVersions = new Map();
+let stickerRevision = 0;
+
+function paintStickerCount(row, student) {
+  const username = String(student.username);
+  const pending = pendingStickerCounts.get(username);
+  const badge = row.querySelector('.sticker-badge');
+  if (!badge) return;
+  badge.textContent = '보유 스티커 ' + (pending?.count ?? Number(student.stickers)) + '개' +
+    (pending ? ' · 저장 중' : '');
+  badge.classList.toggle('is-saving', !!pending);
+  const button = row.querySelector('.btn-sticker-change');
+  if (button) button.disabled = !!pending || isBatchStickerRunning;
+}
+
+function refreshStickerCount(username) {
+  const student = approvedStudents.find(s => String(s.username) === username);
+  if (!student) return;
+  const row = Array.from(approvedList.children).find(el => el.dataset.username === username);
+  if (row) paintStickerCount(row, student);
+}
+
+async function saveStickerCount(payload) {
+  const {username, delta, token} = payload;
+  const student = approvedStudents.find(s => String(s.username) === username);
+  if (!student || !token || token !== adminToken) return {status:'error', message:'학생 정보를 다시 확인해 주세요.'};
+  if (pendingStickerCounts.has(username)) return {status:'error',message:'이미 저장 중인 학생입니다.'};
+  const pending = {count:Number(student.stickers) + Number(delta)};
+  pendingStickerCounts.set(username, pending);
+  refreshStickerCount(username);
+  try {
+    const result = await callApi(payload);
+    if (token !== adminToken) return {status:'error'};
+    if (result?.status === 'success') {
+      const current = approvedStudents.find(s => String(s.username) === username);
+      if (current) {
+        current.stickers = Number.isFinite(result.newCount) ? result.newCount : pending.count;
+        stickerVersions.set(username, ++stickerRevision);
+      }
+    }
+    if (result?.status === 'error' && !isBatchStickerRunning) void loadAdminData({silent:true});
+    return result;
+  } catch (error) {
+    if (token === adminToken && !isBatchStickerRunning) void loadAdminData({silent:true});
+    throw error;
+  } finally {
+    if (pendingStickerCounts.get(username) === pending) {
+      pendingStickerCounts.delete(username);
+      refreshStickerCount(username);
+    }
+  }
+}
+
 async function runBackgroundTask(options = {}) {
   const {
     pendingText = '반영 중...',
@@ -2494,7 +2569,8 @@ async function runBackgroundTask(options = {}) {
   const taskBanner = createStatusTask(pendingText);
 
   try {
-    const res = await callApi({
+    const send = requestPayload.action === 'updateSticker' ? saveStickerCount : callApi;
+    const res = await send({
       ...requestPayload,
       token: adminToken
     });
@@ -2892,6 +2968,11 @@ function logout(msg, options = {}) {
   hideLoadingScreen();
   setLoginSubmitting(false);
   clearAdminSession();
+  closeStickerModal(true, false);
+  stickerDraftByStudent.clear();
+  savingStickers.clear();
+  pendingStickerCounts.clear();
+  stickerVersions.clear();
   if (memoDialog.open) memoDialog.close();
   approvedStudents = [];
   pendingStudents = [];
@@ -2980,6 +3061,7 @@ async function loadAdminData(options = {}) {
   try {
     const token = adminToken;
     if (!token) return false;
+    const readRevision = stickerRevision;
     const res = await callApi({ action: 'getAdminData', token });
     if (adminToken !== token) return false;
     if (res && res.status === 'success') {
@@ -2989,6 +3071,14 @@ async function loadAdminData(options = {}) {
 
       pendingStudents = Array.isArray(res.pendingStudents) ? res.pendingStudents : [];
       const rawApproved = Array.isArray(res.approvedStudents) ? res.approvedStudents : [];
+      // 저장 전에 시작된 목록 요청이 뒤늦게 도착해도 확정 수량을 유지한다.
+      if (readRevision !== stickerRevision) {
+        const latest = new Map(approvedStudents.map(s => [String(s.username), s]));
+        rawApproved.forEach(s => {
+          const key = String(s.username);
+          if (stickerVersions.get(key) > readRevision && latest.has(key)) s.stickers = latest.get(key).stickers;
+        });
+      }
       approvedStudents = sortApprovedByKorean(rawApproved);
 
       hydrateHistoriesFromApiResponse(res, [pendingStudents, approvedStudents]);
@@ -3371,7 +3461,8 @@ function getFilteredApprovedStudents() {
   return approvedStudents.filter(s => {
     const nameMatch = String(s.name || '').toLowerCase().includes(query);
     const idMatch = String(s.username || '').toLowerCase().includes(query);
-    return nameMatch || idMatch;
+    const memoMatch = String(s.memo || '').toLowerCase().includes(query);
+    return nameMatch || idMatch || memoMatch;
   });
 }
 
@@ -3637,6 +3728,15 @@ const memoInput = document.getElementById('memoInput');
 const memoSave = document.getElementById('memoSave');
 const memoError = document.getElementById('memoError');
 let memoTarget = null;
+let memoCloseTimer = null;
+function closeMemoEditor() {
+  if (!memoDialog.open || memoCloseTimer !== null) return;
+  memoDialog.classList.add('is-closing');
+  memoCloseTimer = setTimeout(() => {
+    memoDialog.close();
+    memoCloseTimer = null;
+  }, 240);
+}
 
 function studentLabel(s) {
   return (s.name || s.username) + (s.memo ? ' (' + s.memo + ')' : '');
@@ -3649,16 +3749,27 @@ function openMemoEditor(s) {
   memoDialog.showModal();
   memoInput.focus();
 }
-document.getElementById('memoCancel').onclick = () => memoDialog.close();
-memoDialog.addEventListener('cancel', e => { if (memoSave.disabled) e.preventDefault(); });
+document.getElementById('memoCancel').onclick = closeMemoEditor;
+memoDialog.addEventListener('click', e => {
+  if (e.target !== memoDialog || memoSave.disabled) return;
+  const box = memoDialog.getBoundingClientRect();
+  if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) closeMemoEditor();
+});
+memoDialog.addEventListener('cancel', e => {
+  e.preventDefault();
+  if (!memoSave.disabled) closeMemoEditor();
+});
 memoDialog.addEventListener('close', () => {
+  clearTimeout(memoCloseTimer);
+  memoCloseTimer = null;
+  memoDialog.classList.remove('is-closing');
   memoTarget = null;
   memoInput.value = '';
   memoError.textContent = '';
 });
 document.getElementById('memoForm').addEventListener('submit', async e => {
   e.preventDefault();
-  if (!memoTarget || memoSave.disabled) return;
+  if (!memoTarget || memoSave.disabled || memoCloseTimer !== null) return;
   document.getElementById("memoCancel").disabled = true;
   const target = memoTarget;
   const token = adminToken;
@@ -3673,7 +3784,7 @@ document.getElementById('memoForm').addEventListener('submit', async e => {
     if (res.status !== 'success') throw new Error(res.message || '저장하지 못했습니다.');
     const current = approvedStudents.find(s => s.username === target.username);
     if (current) current.memo = res.memo;
-    if (memoTarget === target) memoDialog.close();
+    if (memoTarget === target) closeMemoEditor();
     renderApprovedList();
     showToast(res.memo ? '메모를 저장했습니다.' : '메모를 지웠습니다.');
   } catch (err) {
@@ -3703,19 +3814,12 @@ function renderApprovedList() {
     return;
   }
 
-  const reasons = getReasonOptions();
-
   filtered.forEach(s => {
     const uname = String(s.username);
     const displayName = String(s.name || uname);
     const rewardCounts = getRewardCounts(s);
     const ownedCount = rewardCounts.unused;
     const isBatchChecked = isBatchStickerOpen && selectedBatchUsernames.has(uname);
-    const isDrawerOpen = !isBatchStickerOpen && openStickerDrawerUsername === uname;
-    const draft = getStickerDraft(uname);
-    const isCustomReason = draft.reason === CUSTOM_REASON_OPTION;
-    const deltaText = draft.delta > 0 ? `+${draft.delta}` : `${draft.delta}`;
-
     const row = document.createElement('div');
     row.className = `item-row student-manage-row${isBatchChecked ? ' is-checked' : ''}`;
     row.dataset.username = uname;
@@ -3749,7 +3853,7 @@ function renderApprovedList() {
                 </span>
               </span>
               <span class="student-badges-inline">
-                <span class="sticker-badge">보유 스티커 ${Number(s.stickers)}개</span>
+                <span class="sticker-badge" aria-live="polite">보유 스티커 ${Number(s.stickers)}개</span>
                 <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
               </span>
             </div>
@@ -3767,7 +3871,7 @@ function renderApprovedList() {
           <div class="student-controls-group">
             <button
               type="button"
-              class="btn-sticker-change ${isDrawerOpen ? 'is-open' : ''}"
+              class="btn-sticker-change" aria-haspopup="dialog" aria-controls="stickerModal"
               ${isBatchStickerRunning ? 'disabled' : ''}
               onclick="toggleStickerDrawer('${escapeJs(uname)}')"
             >스티커 변경</button>
@@ -3807,61 +3911,6 @@ function renderApprovedList() {
         `}
       </div>
 
-      ${isDrawerOpen ? `
-        <div class="sticker-adjust-drawer" role="region" aria-label="${escapeHtml(displayName)} 스티커 변경">
-          <div class="sticker-drawer-grid">
-            <div class="sticker-field-group">
-              <label class="sticker-field-label" for="reasonSelect-${escapeHtml(uname)}">스티커 사유</label>
-              <select
-                id="reasonSelect-${escapeHtml(uname)}"
-                onchange="onStudentReasonChange('${escapeJs(uname)}', this.value)"
-              >
-                ${reasons.map(rText => `
-                  <option value="${escapeHtml(rText)}" ${draft.reason === rText ? 'selected' : ''}>${escapeHtml(rText)}</option>
-                `).join('')}
-              </select>
-              <input
-                type="text"
-                id="customReasonInput-${escapeHtml(uname)}"
-                class="custom-reason-input ${isCustomReason ? '' : 'hidden'}"
-                value="${escapeHtml(draft.customReason)}"
-                placeholder="기타 사유를 자유롭게 입력하세요"
-                oninput="onStudentCustomReasonInput('${escapeJs(uname)}', this.value)"
-              />
-            </div>
-
-            <div class="sticker-field-group">
-              <span class="sticker-field-label">스티커 부여/회수</span>
-              <div class="delta-wheel-box" data-delta-student="${escapeHtml(uname)}">
-                <button
-                  type="button"
-                  class="delta-wheel-btn"
-                  aria-label="스티커 수량 감소"
-                  onclick="stepStudentDraftDelta('${escapeJs(uname)}', -1)"
-                >−</button>
-                <div class="delta-wheel-center" title="마우스 드래그 또는 휠로 조절하세요 (0 제외)">
-                  <span class="delta-wheel-val ${draft.delta > 0 ? 'is-plus' : 'is-minus'}">${deltaText}</span>
-                  <span class="delta-wheel-hint">드래그·휠 ↑↓ · 0 제외</span>
-                </div>
-                <button
-                  type="button"
-                  class="delta-wheel-btn"
-                  aria-label="스티커 수량 증가"
-                  onclick="stepStudentDraftDelta('${escapeJs(uname)}', 1)"
-                >+</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="sticker-drawer-actions">
-            <button
-              type="button"
-              class="btn-primary btn-sm"
-              onclick="applyDraftStickerChange('${escapeJs(uname)}', '${escapeJs(displayName)}')"
-            >해당 스티커로 반영하기 (${deltaText})</button>
-          </div>
-        </div>
-      ` : ''}
     `;
 
     const memoButton = row.querySelector('.memo-trigger');
@@ -3869,76 +3918,115 @@ function renderApprovedList() {
     const memoText = row.querySelector('button.student-note-text');
     if (memoText) memoText.onclick = () => openMemoEditor(s);
     approvedList.appendChild(row);
-  });
-
-  approvedList.querySelectorAll('.delta-wheel-box[data-delta-student]').forEach(boxEl => {
-    const uKey = boxEl.getAttribute('data-delta-student');
-    if (!uKey) return;
-
-    boxEl.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const dir = e.deltaY < 0 ? 1 : -1;
-      window.stepStudentDraftDelta(uKey, dir);
-    }, { passive: false });
-
-    attachDragDeltaControl(
-      boxEl,
-      () => getStickerDraft(uKey).delta,
-      (nextVal) => {
-        const d = getStickerDraft(uKey);
-        d.delta = nextVal;
-        renderApprovedList();
-      }
-    );
+    paintStickerCount(row, s);
   });
 
   requestAnimationFrame(updateAllMarquees);
 }
 
 window.toggleStickerDrawer = function(username) {
-  if (isBatchStickerOpen || isBatchStickerRunning) return;
-  const key = String(username || '');
-  if (!key) return;
-  if (openStickerDrawerUsername === key) {
-    openStickerDrawerUsername = null;
-  } else {
-    getStickerDraft(key);
-    openStickerDrawerUsername = key;
-  }
-  renderApprovedList();
+  if (isBatchStickerOpen || isBatchStickerRunning || stickerClosing || openStickerDrawerUsername) return;
+  const student = approvedStudents.find(s => String(s.username) === username);
+  if (!student) return;
+  if (savingStickers.has(username) || pendingStickerCounts.has(username)) return showToast('스티커 정보를 갱신하고 있습니다.');
+  openStickerDrawerUsername = username;
+  stickerOpener = document.activeElement;
+  const draft = getStickerDraft(username);
+  document.getElementById('stickerStudent').textContent =
+    (student.name || username) + ' (@' + username + ') · 보유 스티커 ' + student.stickers + '개';
+  stickerReason.replaceChildren(...getReasonOptions().map(value => new Option(value, value)));
+  stickerReason.value = draft.reason;
+  stickerCustom.value = draft.customReason;
+  stickerCustom.classList.toggle('hidden', draft.reason !== CUSTOM_REASON_OPTION);
+  updateStickerAmount(draft.delta);
+  stickerModal.classList.remove('hidden', 'is-closing');
+  dashboardSection.inert = true;
+  pushModalHistoryState('sticker');
+  stickerReason.focus({preventScroll:true});
 };
 
-window.onStudentReasonChange = function(username, selectedReason) {
-  const draft = getStickerDraft(username);
-  draft.reason = String(selectedReason || '');
-  if (draft.reason !== CUSTOM_REASON_OPTION) {
-    const matchedTip = stickerTips.find(t => !t.isDeleted && t.text === draft.reason);
-    if (matchedTip) {
-      const parsed = parseInt(String(matchedTip.delta), 10);
-      if (Number.isFinite(parsed) && parsed !== 0) {
-        draft.delta = normalizeNonZeroDelta(parsed, draft.delta);
-      }
-    }
+const stickerModal = document.getElementById('stickerModal');
+const stickerReason = document.getElementById('stickerReason');
+const stickerCustom = document.getElementById('stickerCustom');
+const stickerWheel = document.getElementById('stickerWheel');
+const stickerDelta = document.getElementById('stickerDelta');
+const stickerApply = document.getElementById('stickerApply');
+const savingStickers = new Set();
+let stickerOpener = null;
+let stickerClosing = null;
+
+function closeStickerModal(immediate = false, syncHistory = true) {
+  if (!immediate && (!openStickerDrawerUsername || stickerClosing)) return;
+  clearTimeout(stickerClosing);
+  openStickerDrawerUsername = null;
+  function finish() {
+    stickerClosing = null;
+    stickerModal.classList.add('hidden');
+    stickerModal.classList.remove('is-closing');
+    dashboardSection.inert = false;
+    stickerCustom.value = '';
+    if (!immediate && stickerOpener?.isConnected) stickerOpener.focus({preventScroll:true});
+    stickerOpener = null;
   }
-  renderApprovedList();
-  if (draft.reason === CUSTOM_REASON_OPTION) {
-    requestAnimationFrame(() => {
-      const inputEl = document.getElementById(`customReasonInput-${username}`);
-      if (inputEl) inputEl.focus();
-    });
+  if (immediate) finish();
+  else {
+    stickerModal.classList.add('is-closing');
+    stickerClosing = setTimeout(finish, 240);
+  }
+  if (syncHistory) syncModalHistoryBack('sticker');
+}
+
+function updateStickerAmount(value) {
+  if (!openStickerDrawerUsername) return;
+  const draft = getStickerDraft(openStickerDrawerUsername);
+  draft.delta = normalizeNonZeroDelta(value, draft.delta);
+  const label = draft.delta > 0 ? '+' + draft.delta : String(draft.delta);
+  stickerDelta.textContent = label;
+  stickerDelta.classList.toggle('is-plus', draft.delta > 0);
+  stickerDelta.classList.toggle('is-minus', draft.delta < 0);
+  stickerApply.textContent = '해당 스티커로 반영하기 (' + label + ')';
+}
+
+document.getElementById('closeSticker').onclick = () => closeStickerModal();
+stickerModal.onclick = e => { if (e.target === stickerModal) closeStickerModal(); };
+stickerReason.onchange = () => {
+  if (!openStickerDrawerUsername) return;
+  const draft = getStickerDraft(openStickerDrawerUsername);
+  draft.reason = stickerReason.value;
+  const custom = draft.reason === CUSTOM_REASON_OPTION;
+  stickerCustom.classList.toggle('hidden', !custom);
+  if (custom) return stickerCustom.focus();
+  const tip = stickerTips.find(t => !t.isDeleted && t.text === draft.reason);
+  const parsed = parseInt(tip?.delta, 10);
+  if (parsed) updateStickerAmount(parsed);
+};
+stickerCustom.oninput = () => {
+  if (openStickerDrawerUsername) getStickerDraft(openStickerDrawerUsername).customReason = stickerCustom.value;
+};
+function stepStickerAmount(direction) {
+  if (openStickerDrawerUsername) updateStickerAmount(stepNonZeroDelta(getStickerDraft(openStickerDrawerUsername).delta, direction));
+}
+document.getElementById('stickerMinus').onclick = () => stepStickerAmount(-1);
+document.getElementById('stickerPlus').onclick = () => stepStickerAmount(1);
+stickerWheel.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (e.deltaY) stepStickerAmount(e.deltaY < 0 ? 1 : -1);
+}, {passive:false});
+attachDragDeltaControl(stickerWheel, () => getStickerDraft(openStickerDrawerUsername).delta, updateStickerAmount);
+stickerApply.onclick = async () => {
+  const username = openStickerDrawerUsername;
+  if (!username || savingStickers.has(username)) return;
+  const student = approvedStudents.find(s => String(s.username) === username);
+  closeStickerModal();
+  if (!student) return;
+  savingStickers.add(username);
+  try {
+    await window.applyDraftStickerChange(username, student.name || username);
+  } finally {
+    savingStickers.delete(username);
   }
 };
 
-window.onStudentCustomReasonInput = function(username, value) {
-  const draft = getStickerDraft(username);
-  draft.customReason = String(value || '');
-};
-
-window.stepStudentDraftDelta = function(username, direction) {
-  const draft = getStickerDraft(username);
-  draft.delta = stepNonZeroDelta(draft.delta, direction);
-  renderApprovedList();
-};
 
 window.applyDraftStickerChange = async function(username, displayName) {
   const draft = getStickerDraft(username);
