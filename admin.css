@@ -2858,6 +2858,7 @@ input:focus, select:focus {
   }
 
   .student-controls-group {
+    margin-left: auto;
     width: auto;
     flex-shrink: 0;
     justify-content: flex-end;
@@ -2878,6 +2879,8 @@ input:focus, select:focus {
 }
 
 @media (min-width: 1024px) {
+  #approvedList .student-name-group { flex: 1 1 240px; }
+
   .admin-container {
     padding-left: 28px;
     padding-right: 28px;
@@ -2957,4 +2960,107 @@ input:focus, select:focus {
   height: 19px;
   margin: 0;
   accent-color: #cf397a;
+}
+
+/* 승인 학생 비고 메모 */
+#memoDialog {
+  margin: auto;
+  width: min(420px, calc(100% - 32px));
+  padding: 22px;
+  border: 2px solid var(--outline-brown);
+  border-radius: 22px;
+  background: var(--pink-bg);
+  color: var(--text-main);
+  box-shadow: 0 5px 0 var(--pink-main);
+}
+#memoDialog::backdrop { background: rgba(56, 34, 39, .42); }
+#memoForm { display: grid; gap: 10px; }
+#memoTitle { font: 1.25rem 'Jua', sans-serif; overflow-wrap: anywhere; }
+#memoInput { min-width: 0; background: white; }
+#memoHelp, #memoError { color: var(--text-muted); font-size: .84rem; line-height: 1.5; }
+#memoError { color: var(--danger-text); }
+#memoError:empty { display: none; }
+#memoForm button { min-height: 40px; min-width: 76px; }
+#memoForm .sticker-drawer-actions { margin-top: 6px; }
+
+#sessionCountdownText { font-variant-numeric: tabular-nums; }
+@media (max-width: 460px) {
+  #sessionCountdownText { white-space: normal; word-break: keep-all; }
+}
+.student-name-note, .student-name-anchor {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.student-name-note { flex-direction: column; align-items: flex-start; gap: 2px; }
+.student-name-anchor .item-name { max-width: none; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.student-note-text { color: var(--text-muted); font-size: .9rem; overflow-wrap: anywhere; }
+#approvedList .memo-trigger {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #000;
+  box-shadow: none;
+}
+#approvedList .memo-trigger:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
+
+#approvedList button.student-note-text {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  white-space: normal;
+  min-width: 0;
+  max-width: 100%;
+}
+#approvedList button.student-note-text:is(:hover, :focus-visible) {
+  color: var(--outline-brown);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transform: none;
+}
+
+#approvedList .item-title-line { align-items: flex-start; }
+#approvedList .student-badges-inline {
+  flex-wrap: nowrap;
+  align-items: center;
+  max-width: 100%;
+  min-height: 24px;
+  gap: 4px;
+}
+#approvedList .student-badges-inline > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+@media (max-width: 599px) {
+  #approvedList .student-badges-inline > span {
+    font-size: .8rem;
+    padding: 3px 6px;
+  }
+}
+
+#approvedList .student-id-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#approvedList .student-id-line .student-note-text {
+  font-size: inherit;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
