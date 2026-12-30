@@ -1,8 +1,9 @@
 // ★ 배포한 Google Apps Script 웹 앱 URL을 입력하세요.
 const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxP3PiboebyqRklmB47mRBmz6iDHx_MznplEakZybpEjY-AX6ZedthyU2Bsah4lOr-ATg/exec';
 const API_TIMEOUT_MS = 20000;
-const SESSION_DURATION_MS = 60 * 60 * 1000;
-const AUTH_STORAGE_KEY = 'mymelody_admin_session_v1';
+const SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
+const AUTH_STORAGE_KEY = 'mymelody_admin_session_v2';
+let sessionPersisted = false;
 const CATEGORY_ORDER = ['students', 'stickers', 'danger'];
 const TOAST_DURATION_MS = 3000;
 const GOAL_OPTIONS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
@@ -16,7 +17,7 @@ const SCREENSAVER_FADE_MS = 60 * 1000; // 1분 스르륵 전환
 const MARQUEE_GAP_PX = 28;
 const MARQUEE_SPEED_PX_PER_SEC = 42;
 
-let adminPassword = '';
+let adminToken = '';
 let sessionExpiresAt = 0;
 let activeCategory = null;
 let isPendingSubView = false;
@@ -200,21 +201,16 @@ const closeRewardModalBtn = document.getElementById('closeRewardModalBtn');
 
 const toast = document.getElementById('toast');
 
-function getStudentPasswordValue(studentObj) {
-  if (!studentObj || typeof studentObj !== 'object') return '';
-  const candidates = [
-    studentObj.password,
-    studentObj.pw,
-    studentObj.studentPassword,
-    studentObj.passcode,
-    studentObj.pin
-  ];
-  for (let i = 0; i < candidates.length; i++) {
-    if (candidates[i] !== undefined && candidates[i] !== null && String(candidates[i]).trim() !== '') {
-      return String(candidates[i]);
-    }
-  }
-  return '';
+async function recheckAdmin(confirmPassword, username) {
+  const token = adminToken;
+  try {
+    const res = await callApi({action:username ? 'readStudentPassword' : 'confirmAdmin',token,confirmPassword,username});
+    if (!token || token !== adminToken) return null;
+    if (res.status === 'unauthorized') logout(res.message,{skipConfirm:true});
+    else if (res.status === 'success') return res;
+    else showToast(res.message || '인증에 실패했습니다.');
+  } catch (err) { showToast(err.message); }
+  return null;
 }
 
 function ensureStudentPasswordModal() {
@@ -290,7 +286,7 @@ function ensureStudentPasswordModal() {
   });
 
   if (formEl) {
-    formEl.addEventListener('submit', (e) => {
+    formEl.addEventListener('submit', async (e) => {
       e.preventDefault();
       const inputEl = document.getElementById('studentPasswordAdminInput');
       const resultBox = document.getElementById('studentPasswordResultBox');
@@ -304,22 +300,16 @@ function ensureStudentPasswordModal() {
         return;
       }
 
-      if (enteredPw !== adminPassword) {
-        showToast('관리자 비밀번호가 일치하지 않습니다.', TOAST_DURATION_MS);
-        if (inputEl) {
-          inputEl.select();
-          inputEl.focus();
-        }
-        return;
-      }
-
       const target = passwordRevealTarget;
+      if (!target) return;
+      const result = await recheckAdmin(enteredPw, target.username);
+      if (!result || target !== passwordRevealTarget) return;
       const student = target
         ? approvedStudents.find(s => String(s.username) === String(target.username)) || target
         : null;
       const displayName = (student && (student.name || student.username)) || '';
       const uname = (student && student.username) || '';
-      const pwVal = getStudentPasswordValue(student);
+      const pwVal = result.value;
 
       if (resultLabel) {
         resultLabel.textContent = `${displayName} (@${uname}) 학생 비밀번호`;
@@ -397,6 +387,8 @@ function closeStudentPasswordModal(immediate = false, syncHistory = true) {
 
   clearTimeout(passwordRevealModalCloseTimer);
   passwordRevealModalCloseTimer = null;
+  const resultValue = document.getElementById('studentPasswordResultValue');
+  if (resultValue) resultValue.textContent = '';
 
   if (immediate) {
     isPasswordRevealModalOpen = false;
@@ -735,7 +727,7 @@ function updateAllMarquees() {
 
 /* 1분 무동작 화면 보호기 제어 (1분 스르륵 전환) */
 function showScreensaver() {
-  if (!adminPassword || !dashboardSection || dashboardSection.classList.contains('hidden')) return;
+  if (!adminToken || !dashboardSection || dashboardSection.classList.contains('hidden')) return;
   if (isScreensaverActive || !screensaverOverlay) return;
   clearTimeout(screensaverHideTimer);
   screensaverHideTimer = null;
@@ -775,7 +767,7 @@ function hideScreensaver(immediate = false) {
 function scheduleIdleScreensaver() {
   clearTimeout(idleTimerId);
   idleTimerId = null;
-  if (!adminPassword || !dashboardSection || dashboardSection.classList.contains('hidden')) return;
+  if (!adminToken || !dashboardSection || dashboardSection.classList.contains('hidden')) return;
   idleTimerId = setTimeout(showScreensaver, IDLE_SCREENSAVER_MS);
 }
 
@@ -1025,16 +1017,8 @@ if (dangerPasswordForm) {
       return;
     }
 
-    if (enteredPw !== adminPassword) {
-      showToast('관리자 비밀번호가 일치하지 않습니다.', TOAST_DURATION_MS);
-      if (dangerConfirmPasswordInput) {
-        dangerConfirmPasswordInput.select();
-        dangerConfirmPasswordInput.focus();
-      }
-      return;
-    }
-
     const actionToRun = pendingDangerAction;
+    if (!actionToRun || !(await recheckAdmin(enteredPw)) || pendingDangerAction !== actionToRun) return;
     closeDangerPasswordModal(true, false);
     if (window.history.state && window.history.state.adminModal === 'danger-password') {
       suppressDepthAnimOnce = true;
@@ -1056,7 +1040,7 @@ if (dangerPasswordForm) {
         doneText: `${labelName} 스티커·상품·기록 초기화 완료!`,
         failText: `${labelName} 기록 지우기에 실패했습니다.`,
         requestPayload: {
-          action: 'resetStudentRecords',
+          confirmPassword: enteredPw, action: 'resetStudentRecords',
           username
         },
         onSuccess: () => {
@@ -1086,7 +1070,7 @@ if (dangerPasswordForm) {
         doneText: `${labelName} 삭제 완료!`,
         failText: `${labelName} 삭제에 실패했습니다.`,
         requestPayload: {
-          action: 'deleteStudent',
+          confirmPassword: enteredPw, action: 'deleteStudent',
           username
         },
         onSuccess: () => {
@@ -1108,7 +1092,7 @@ if (dangerPasswordForm) {
         doneText: '전체 학생 및 상품 삭제 완료!',
         failText: '전체 학생 삭제에 실패했습니다.',
         requestPayload: {
-          action: 'deleteAllStudents'
+          confirmPassword: enteredPw, action: 'deleteAllStudents'
         },
         onSuccess: () => {
           selectedPendingUsernames.clear();
@@ -1690,7 +1674,7 @@ function renderRewardView() {
   for (const [s, rows] of groups) {
     const card = document.createElement('div');
     card.className = 'unused-rewards';
-    option(card, rows, `${s.name || s.username} (@${s.username}) · 미사용 ${rows.length}개`, true);
+    option(card, rows, `${studentLabel(s)} (@${s.username}) · 미사용 ${rows.length}개`, true);
     for (const i of rows) {
       option(card, [i], `${i.reward.milestone}개 달성 · ${i.reward.rewardTitle}`);
     }
@@ -1714,7 +1698,7 @@ rewardApply.addEventListener('click', async () => {
     for (const {student, reward, key} of targets) {
       banner.update(`상품 사용 처리 중 (${done + 1}/${total})`);
       const res = await callApi({
-        action: 'adminSetRewardStatus', password: adminPassword,
+        action: 'adminSetRewardStatus', token: adminToken,
         username: student.username, milestone: Number(reward.milestone), rewardStatus: 'USED'
       });
       if (rewardJob !== job) return;
@@ -1741,7 +1725,7 @@ rewardApply.addEventListener('click', async () => {
         else banner.complete(`상품 ${done}개 사용 처리 완료!`, TOAST_DURATION_MS);
       }
     }
-    if (rewardJob !== job && !adminPassword) banner.fail('상품 처리가 중단됐어요.', 3000);
+    if (rewardJob !== job && !adminToken) banner.fail('상품 처리가 중단됐어요.', 3000);
   }
 });
 
@@ -1947,7 +1931,7 @@ if (applyBatchStickerBtn) {
           username: uname,
           delta,
           reason,
-          password: adminPassword
+          token: adminToken
         });
 
         if (!res || typeof res !== 'object') {
@@ -2165,77 +2149,82 @@ function syncGoalSelectValue(val) {
   goalInput.value = String(normalized);
 }
 
-function persistAdminSession(pw, explicitExpiresAt = null) {
-  const expiresAt = explicitExpiresAt && Number(explicitExpiresAt) > Date.now()
-    ? Number(explicitExpiresAt)
-    : (Date.now() + SESSION_DURATION_MS);
-  sessionExpiresAt = expiresAt;
+try { sessionStorage.removeItem('mymelody_admin_session_v1'); } catch (_) {}
+
+function persistAdminSession(token, expiresAt) {
   try {
-    sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
-      password: pw,
-      expiresAt
-    }));
-  } catch (err) {
-    console.warn('세션 저장 불가:', err);
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({token, expiresAt}));
+  } catch (_) {
+    showToast('브라우저 저장이 차단되어 이 탭에서만 로그인됩니다.');
   }
-  return expiresAt;
 }
 
 function readValidAdminSession() {
   try {
-    const raw = sessionStorage.getItem(AUTH_STORAGE_KEY);
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed.password !== 'string' || !parsed.password) {
-      sessionStorage.removeItem(AUTH_STORAGE_KEY);
-      return null;
-    }
-    const expiresAt = Number(parsed.expiresAt) || 0;
-    if (Date.now() >= expiresAt) {
-      sessionStorage.removeItem(AUTH_STORAGE_KEY);
-      return null;
-    }
-    return {
-      password: parsed.password,
-      expiresAt
-    };
-  } catch (err) {
-    sessionStorage.removeItem(AUTH_STORAGE_KEY);
-    return null;
-  }
+    const saved = JSON.parse(raw);
+    if (typeof saved?.token === 'string' && saved.token && Number.isFinite(saved.expiresAt)
+        && saved.expiresAt > Date.now()) return saved;
+  } catch (_) {}
+  try { localStorage.removeItem(AUTH_STORAGE_KEY); } catch (_) {}
+  return null;
 }
 
 function clearAdminSession() {
+  cancelRenewal();
+  const token = adminToken;
   sessionExpiresAt = 0;
   try {
-    sessionStorage.removeItem(AUTH_STORAGE_KEY);
-  } catch (err) {
-    console.warn('세션 삭제 불가:', err);
+    if (readValidAdminSession()?.token === token) localStorage.removeItem(AUTH_STORAGE_KEY);
+  } catch (_) {}
+  if (token) callApi({action:'logoutAdmin', token}).catch(() => {
+    console.warn('서버 로그아웃 요청 실패. 서버 세션은 만료 시 종료됩니다.');
+  });
+}
+
+function checkStoredLogin() {
+  if (!adminToken) return;
+  if (sessionPersisted) {
+    const saved = readValidAdminSession();
+    if (saved?.token !== adminToken) return logout('', {skipConfirm:true});
+    sessionExpiresAt = Math.max(sessionExpiresAt, saved.expiresAt);
+  }
+  if (Date.now() >= sessionExpiresAt) {
+    logout('', {skipConfirm:true});
   }
 }
+window.addEventListener('storage', event => {
+  if (!event.key || event.key === AUTH_STORAGE_KEY) checkStoredLogin();
+});
+window.addEventListener('pageshow', checkStoredLogin);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) checkStoredLogin();
+});
 
 function updateSessionCountdownDisplay() {
   if (!sessionCountdownText) return;
-  if (!adminPassword || !sessionExpiresAt) {
-    sessionCountdownText.textContent = '60분 0초 뒤 로그아웃 됩니다.';
+  if (!adminToken || !sessionExpiresAt) {
+    sessionCountdownText.textContent = '12시간 0분 0초 뒤 로그아웃 됩니다.';
     return;
   }
   const remainingMs = sessionExpiresAt - Date.now();
   if (remainingMs <= 0) {
-    sessionCountdownText.textContent = '60분 0초 뒤 로그아웃 됩니다.';
+    sessionCountdownText.textContent = '12시간 0분 0초 뒤 로그아웃 됩니다.';
     logout('', { skipConfirm: true });
     return;
   }
   const totalSeconds = Math.ceil(remainingMs / 1000);
-  const mins = Math.floor(totalSeconds / 60);
+  const hours = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor(totalSeconds / 60) % 60;
   const secs = totalSeconds % 60;
-  sessionCountdownText.textContent = `${mins}분 ${secs}초 뒤 로그아웃 됩니다.`;
+  sessionCountdownText.textContent = `${hours}시간 ${mins}분 ${secs}초 뒤 로그아웃 됩니다.`;
 }
 
 function startSessionCountdown(expiresAt = Date.now() + SESSION_DURATION_MS) {
   clearInterval(countdownInterval);
   countdownInterval = null;
-  if (!adminPassword) {
+  if (!adminToken) {
     sessionExpiresAt = 0;
     updateSessionCountdownDisplay();
     return;
@@ -2397,19 +2386,61 @@ function formatNowKorean(date = new Date()) {
   return `${year}년 ${month}월 ${day}일 ${period} ${hour12}시 ${minute}분`;
 }
 
-function resetInactivityTimer() {
-  if (!adminPassword || dashboardSection.classList.contains('hidden')) return;
-  if (!sessionExpiresAt || Date.now() >= sessionExpiresAt) {
-    logout('', { skipConfirm: true });
-    return;
-  }
-  const nextExpiresAt = persistAdminSession(adminPassword);
-  startSessionCountdown(nextExpiresAt);
-  scheduleIdleScreensaver();
+// 드래그 중에는 로컬 시계를 즉시 갱신하고, 서버에는 마지막 활동 시각을 모아 보낸다.
+let renewalTimer = null;
+let nextRenewalAt = 0;
+let pendingExpiry = 0;
+
+function cancelRenewal() {
+  clearTimeout(renewalTimer);
+  renewalTimer = null;
+  pendingExpiry = nextRenewalAt = 0;
 }
 
-['click', 'keydown', 'touchstart'].forEach(evt => {
-  document.addEventListener(evt, resetInactivityTimer);
+async function flushRenewal() {
+  clearTimeout(renewalTimer);
+  renewalTimer = null;
+  if (!adminToken || !pendingExpiry || sessionExpiresAt <= Date.now()) return;
+  const token = adminToken;
+  const expiresAt = pendingExpiry;
+  pendingExpiry = 0;
+  nextRenewalAt = Date.now() + 30000;
+  try {
+    const res = await callApi({action:'renewAdmin', token, expiresAt});
+    if (token !== adminToken) return;
+    if (res.status === 'unauthorized') return logout(res.message, {skipConfirm:true});
+    if (res.status !== 'success') throw new Error('세션 연장 실패');
+  } catch (_) {
+    if (token !== adminToken || expiresAt < sessionExpiresAt) return;
+    pendingExpiry = expiresAt;
+    if (!renewalTimer) renewalTimer = setTimeout(flushRenewal, 30000);
+  }
+}
+
+function resetInactivityTimer(event) {
+  if (!adminToken || dashboardSection.classList.contains('hidden')) return;
+  const now = Date.now();
+  if (event.type === 'pointermove' || event.type === 'drag') {
+    if (event.type === 'pointermove' && !event.buttons) return;
+    if (now - (sessionExpiresAt - SESSION_DURATION_MS) < 500) return;
+  }
+  checkStoredLogin();
+  if (!adminToken) return;
+  sessionExpiresAt = now + SESSION_DURATION_MS;
+  if (sessionPersisted) persistAdminSession(adminToken, sessionExpiresAt);
+  updateSessionCountdownDisplay();
+  scheduleIdleScreensaver();
+  pendingExpiry = sessionExpiresAt;
+  if (now >= nextRenewalAt) flushRenewal();
+  else if (!renewalTimer) renewalTimer = setTimeout(flushRenewal, nextRenewalAt - now);
+}
+
+['click','keydown','touchstart','pointermove','pointerup','drag','dragend'].forEach(evt => {
+  document.addEventListener(evt, resetInactivityTimer, {capture:true, passive:true});
+});
+window.addEventListener('pagehide', flushRenewal);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushRenewal();
 });
 
 async function callApi(payload) {
@@ -2421,6 +2452,7 @@ async function callApi(payload) {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
+      keepalive: ['logoutAdmin','renewAdmin'].includes(payload.action),
       signal: controller.signal
     });
 
@@ -2464,7 +2496,7 @@ async function runBackgroundTask(options = {}) {
   try {
     const res = await callApi({
       ...requestPayload,
-      password: adminPassword
+      token: adminToken
     });
 
     if (!res || typeof res !== 'object') {
@@ -2553,7 +2585,7 @@ function applyCategoryView(categoryKey, options = {}) {
 
     quickPills.forEach(pill => pill.classList.remove('is-active'));
 
-    if (adminPassword && !isHandlingPopState) {
+    if (adminToken && !isHandlingPopState) {
       if (pushHistory) {
         window.history.pushState({ adminDepth: 'hub', category: null, pendingSub: false }, '', '#menu');
       } else if (replaceHistory) {
@@ -2597,7 +2629,7 @@ function applyCategoryView(categoryKey, options = {}) {
   }
 
   const hashVal = isPendingSubView ? '#students-pending' : `#${categoryKey}`;
-  if (adminPassword && !isHandlingPopState) {
+  if (adminToken && !isHandlingPopState) {
     if (pushHistory) {
       window.history.pushState({ adminDepth: 'detail', category: categoryKey, pendingSub: isPendingSubView }, '', hashVal);
     } else if (replaceHistory) {
@@ -2676,7 +2708,7 @@ function showCategoryHub() {
 }
 
 window.addEventListener('popstate', (e) => {
-  if (!adminPassword || dashboardSection.classList.contains('hidden')) return;
+  if (!adminToken || dashboardSection.classList.contains('hidden')) return;
 
   isHandlingPopState = true;
   try {
@@ -2764,16 +2796,14 @@ if (pendingEntryCardBtn) {
   pendingEntryCardBtn.addEventListener('click', openPendingApprovalView);
 }
 
-async function enterDashboardWithPassword(pw, options = {}) {
-  const { isFreshLogin = false, presetExpiresAt = null } = options;
+async function enterDashboard({token, expiresAt}, isFreshLogin = false) {
+  if (!token || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false;
   clearInterval(countdownInterval);
   countdownInterval = null;
-  adminPassword = pw;
+  adminToken = token;
   if (passwordInput) passwordInput.value = '';
-
-  const expiresAt = isFreshLogin
-    ? persistAdminSession(pw)
-    : persistAdminSession(pw, presetExpiresAt);
+  if (isFreshLogin) persistAdminSession(token, expiresAt);
+  sessionPersisted = readValidAdminSession()?.token === token;
   sessionExpiresAt = expiresAt;
 
   if (isFreshLogin) {
@@ -2785,10 +2815,13 @@ async function enterDashboardWithPassword(pw, options = {}) {
   showLoadingScreen();
 
   const loaded = await loadAdminData({ silent: true });
-  if (!loaded && isFreshLogin) {
+  if (adminToken !== token) return false;
+  if (!loaded || Date.now() >= expiresAt) {
     if (dashboardSection) dashboardSection.classList.add('hidden');
-    adminPassword = '';
-    clearAdminSession();
+    if (Date.now() >= expiresAt) clearAdminSession();
+    adminToken = '';
+    sessionExpiresAt = 0;
+    showToast('로그인 정보를 불러오지 못했습니다. 다시 시도해 주세요.');
     clearInterval(countdownInterval);
     countdownInterval = null;
     clearTimeout(idleTimerId);
@@ -2803,14 +2836,12 @@ async function enterDashboardWithPassword(pw, options = {}) {
   window.history.replaceState({ adminDepth: 'hub', category: null, pendingSub: false }, '', '#menu');
   applyCategoryView(null, { pushHistory: false, scrollTop: true });
   playLoginStaggerAnimation();
-  startSessionCountdown(expiresAt);
+  startSessionCountdown(sessionExpiresAt);
   scheduleIdleScreensaver();
   requestAnimationFrame(updateAllMarquees);
 
   if (isFreshLogin) {
     showToast('환영해요~ 수아쌤!', TOAST_DURATION_MS);
-  } else if (!loaded) {
-    showToast('일시적 통신 지연으로 일부 데이터를 불러오지 못했습니다. 새로고침을 눌러주세요.', TOAST_DURATION_MS);
   }
   return true;
 }
@@ -2822,7 +2853,7 @@ if (loginForm) {
     setLoginSubmitting(true);
 
     try {
-      const authRes = await callApi({ action: 'verifyAdmin', password: pw });
+      const authRes = await callApi({ action: 'loginAdmin', password: pw });
       setLoginSubmitting(false);
 
       if (!authRes || authRes.status !== 'success') {
@@ -2830,7 +2861,7 @@ if (loginForm) {
         return;
       }
 
-      await enterDashboardWithPassword(pw, { isFreshLogin: true });
+      await enterDashboard(authRes, true);
     } catch (err) {
       console.error(err);
       setLoginSubmitting(false);
@@ -2845,7 +2876,7 @@ if (loginForm) {
 
 function logout(msg, options = {}) {
   const { skipConfirm = false } = options;
-  if (!skipConfirm && adminPassword && !dashboardSection.classList.contains('hidden')) {
+  if (!skipConfirm && adminToken && !dashboardSection.classList.contains('hidden')) {
     openLogoutModal(msg || '');
     return;
   }
@@ -2861,11 +2892,15 @@ function logout(msg, options = {}) {
   hideLoadingScreen();
   setLoginSubmitting(false);
   clearAdminSession();
+  if (memoDialog.open) memoDialog.close();
+  approvedStudents = [];
+  pendingStudents = [];
+  for (const list of [approvedList, pendingList, dangerStudentList]) if (list) list.replaceChildren();
   clearAllStatusStack();
   clearInterval(countdownInterval);
   countdownInterval = null;
   if (toast) toast.classList.add('hidden');
-  adminPassword = '';
+  adminToken = '';
   sessionExpiresAt = 0;
   selectedPendingUsernames.clear();
   selectedBatchUsernames.clear();
@@ -2904,7 +2939,7 @@ function logout(msg, options = {}) {
 
 if (refreshBtn) {
   refreshBtn.addEventListener('click', async () => {
-    if (!adminPassword || refreshBtn.disabled) return;
+    if (!adminToken || refreshBtn.disabled) return;
     refreshBtn.disabled = true;
     refreshBtn.classList.add('is-spinning');
     const taskBanner = createStatusTask('최신 정보 새로고침 중...');
@@ -2943,7 +2978,10 @@ async function loadAdminData(options = {}) {
   }
 
   try {
-    const res = await callApi({ action: 'getAdminData', password: adminPassword });
+    const token = adminToken;
+    if (!token) return false;
+    const res = await callApi({ action: 'getAdminData', token });
+    if (adminToken !== token) return false;
     if (res && res.status === 'success') {
       const doneTime = formatNowKorean();
       lastAdminRefreshedAt = doneTime;
@@ -3452,7 +3490,7 @@ async function processSelectedPendingDecision(decision) {
         action: 'setStudentApproval',
         username,
         decision,
-        password: adminPassword
+        token: adminToken
       });
 
       if (!res || typeof res !== 'object') {
@@ -3594,6 +3632,60 @@ window.decideApproval = async function(username, displayName, decision) {
   });
 };
 
+const memoDialog = document.getElementById('memoDialog');
+const memoInput = document.getElementById('memoInput');
+const memoSave = document.getElementById('memoSave');
+const memoError = document.getElementById('memoError');
+let memoTarget = null;
+
+function studentLabel(s) {
+  return (s.name || s.username) + (s.memo ? ' (' + s.memo + ')' : '');
+}
+function openMemoEditor(s) {
+  memoTarget = s;
+  document.getElementById('memoTitle').textContent = (s.name || s.username) + ' · 비고 메모';
+  memoInput.value = s.memo || '';
+  memoError.textContent = '';
+  memoDialog.showModal();
+  memoInput.focus();
+}
+document.getElementById('memoCancel').onclick = () => memoDialog.close();
+memoDialog.addEventListener('cancel', e => { if (memoSave.disabled) e.preventDefault(); });
+memoDialog.addEventListener('close', () => {
+  memoTarget = null;
+  memoInput.value = '';
+  memoError.textContent = '';
+});
+document.getElementById('memoForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!memoTarget || memoSave.disabled) return;
+  document.getElementById("memoCancel").disabled = true;
+  const target = memoTarget;
+  const token = adminToken;
+  memoSave.disabled = true;
+  memoInput.readOnly = true;
+  memoSave.textContent = '저장 중…';
+  memoError.textContent = '';
+  try {
+    const res = await callApi({action:'saveAdminMemo',token,username:target.username,memo:memoInput.value.trim()});
+    if (token !== adminToken) return;
+    if (res.status === 'unauthorized') return logout(res.message,{skipConfirm:true});
+    if (res.status !== 'success') throw new Error(res.message || '저장하지 못했습니다.');
+    const current = approvedStudents.find(s => s.username === target.username);
+    if (current) current.memo = res.memo;
+    if (memoTarget === target) memoDialog.close();
+    renderApprovedList();
+    showToast(res.memo ? '메모를 저장했습니다.' : '메모를 지웠습니다.');
+  } catch (err) {
+    if (memoTarget === target) memoError.textContent = err.message;
+  } finally {
+    document.getElementById("memoCancel").disabled = false;
+    memoSave.disabled = false;
+    memoInput.readOnly = false;
+    memoSave.textContent = '저장';
+  }
+});
+
 function renderApprovedList() {
   if (approvedCount) approvedCount.textContent = `${approvedStudents.length}명`;
   if (!approvedList) return;
@@ -3643,10 +3735,17 @@ function renderApprovedList() {
           ` : ''}
           <div class="item-meta">
             <div class="item-title-line">
-              <span class="item-name marquee-viewport" data-marquee="true">
-                <span class="marquee-track">
-                  <span class="marquee-text">${escapeHtml(displayName)}</span>
-                  <span class="marquee-text marquee-clone" aria-hidden="true"></span>
+              <span class="student-name-note">
+                <span class="student-name-anchor">
+                  <span class="item-name">${escapeHtml(displayName)}</span>
+                  ${isBatchStickerOpen ? '' : `
+                    <button type="button" class="memo-trigger" title="비고 메모" aria-label="${escapeHtml(displayName)} 비고 메모" aria-haspopup="dialog" aria-controls="memoDialog">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+                        <path d="M5 3h14a2 2 0 0 1 2 2v10l-6 6H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/>
+                        <path d="M15 21v-6h6M7 8h10M7 12h6"/>
+                      </svg>
+                    </button>
+                  `}
                 </span>
               </span>
               <span class="student-badges-inline">
@@ -3654,11 +3753,12 @@ function renderApprovedList() {
                 <span class="owned-reward-badge">보유 상품 ${ownedCount}개</span>
               </span>
             </div>
-            <span class="item-sub marquee-viewport" data-marquee="true">
-              <span class="marquee-track">
-                <span class="marquee-text">@${escapeHtml(uname)} · 최근 변동: ${escapeHtml(s.updatedAt || '-')}</span>
-                <span class="marquee-text marquee-clone" aria-hidden="true"></span>
-              </span>
+            <span class="item-sub student-id-line">
+              <span>@${escapeHtml(uname)}</span>
+              ${!s.memo ? '' : isBatchStickerOpen
+                ? `<span class="student-note-text">(${escapeHtml(s.memo)})</span>`
+                : `<button type="button" class="student-note-text" title="메모 수정" aria-haspopup="dialog" aria-controls="memoDialog">(${escapeHtml(s.memo)})</button>`}
+              <span>· 최근 변동: ${escapeHtml(s.updatedAt || '-')}</span>
             </span>
           </div>
         </div>
@@ -3764,6 +3864,10 @@ function renderApprovedList() {
       ` : ''}
     `;
 
+    const memoButton = row.querySelector('.memo-trigger');
+    if (memoButton) memoButton.onclick = () => openMemoEditor(s);
+    const memoText = row.querySelector('button.student-note-text');
+    if (memoText) memoText.onclick = () => openMemoEditor(s);
     approvedList.appendChild(row);
   });
 
@@ -3986,9 +4090,8 @@ function escapeHtml(str) {
 }
 
 function escapeJs(str) {
-  return String(str ?? '')
-    .replace(/\\/g, '\\\\')
-    .replace(/'/g, "\\'");
+  // Inline handlers use a single-quoted JS literal inside an HTML attribute.
+  return escapeHtml(JSON.stringify(String(str ?? '')).slice(1,-1).replaceAll("'", "\\'"));
 }
 
 (async function bootstrapAdminSession() {
@@ -4000,10 +4103,7 @@ function escapeJs(str) {
 
   const savedSession = readValidAdminSession();
   if (savedSession) {
-    await enterDashboardWithPassword(savedSession.password, {
-      isFreshLogin: false,
-      presetExpiresAt: savedSession.expiresAt
-    });
+    await enterDashboard(savedSession);
     hideLoadingScreen();
   } else {
     updateSessionCountdownDisplay();
