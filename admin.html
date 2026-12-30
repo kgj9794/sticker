@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="admin.css" />
+  <link rel="stylesheet" href="admin.css?v=idle12-note2" />
 </head>
 <body>
   <section id="loginSection" class="login-wrap">
@@ -62,7 +62,7 @@
                 <span class="marquee-text marquee-clone" aria-hidden="true"></span>
               </span>
             </h1>
-            <span id="sessionCountdownText" class="session-note">60분 0초 뒤 로그아웃 됩니다.</span>
+            <span id="sessionCountdownText" class="session-note">12시간 0분 0초 뒤 로그아웃 됩니다.</span>
           </div>
         </div>
         <div class="header-actions">
@@ -637,6 +637,19 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="admin.js"></script>
+  <dialog id="memoDialog" aria-labelledby="memoTitle">
+    <form id="memoForm">
+      <h3 id="memoTitle">비고 메모</h3>
+      <label for="memoInput">이름 옆에 표시할 메모</label>
+      <input id="memoInput" maxlength="200" autocomplete="off" placeholder="예) 수요일 방과후" aria-describedby="memoHelp">
+      <p id="memoHelp">최대 200자 · 내용을 비워 저장하면 메모가 삭제됩니다.</p>
+      <p id="memoError" role="alert"></p>
+      <div class="sticker-drawer-actions">
+        <button type="button" id="memoCancel" class="btn-outline btn-sm">취소</button>
+        <button type="submit" id="memoSave" class="btn-primary btn-sm">저장</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="admin.js?v=idle12-note2"></script>
 </body>
 </html>
