@@ -213,6 +213,14 @@ async function recheckAdmin(confirmPassword, username) {
   return null;
 }
 
+function setPasswordLookupBusy(busy) {
+  const form = document.getElementById('studentPasswordVerifyForm');
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = busy;
+  submit.textContent = busy ? '조회 중...' : '비밀번호 확인';
+  document.getElementById('studentPasswordAdminInput').readOnly = busy;
+}
+
 function setPasswordResultVisible(visible) {
   const form = document.getElementById('studentPasswordVerifyForm');
   const input = document.getElementById('studentPasswordAdminInput');
@@ -274,7 +282,7 @@ function ensureStudentPasswordModal() {
           <div id="studentPasswordResultValue"></div>
         </div>
           <div class="action-group">
-            <button type="submit" class="btn-primary btn-sm">비밀번호 확인</button>
+            <button type="submit" class="btn-primary btn-sm" aria-live="polite">비밀번호 확인</button>
             <button type="button" id="cancelStudentPasswordModalBtn" class="btn-action btn-reject">취소</button>
           </div>
         </form>
@@ -315,9 +323,16 @@ function ensureStudentPasswordModal() {
       }
 
       const target = passwordRevealTarget;
-      if (!target) return;
+      if (!target || inputEl.readOnly || inputEl.disabled || isClosingPasswordRevealModal) return;
+      setPasswordLookupBusy(true);
       const result = await recheckAdmin(enteredPw, target.username);
-      if (!result || target !== passwordRevealTarget || isClosingPasswordRevealModal) return;
+      if (target !== passwordRevealTarget || isClosingPasswordRevealModal) return;
+      if (!result) {
+        setPasswordLookupBusy(false);
+        inputEl.focus();
+        inputEl.select();
+        return;
+      }
       const student = target
         ? approvedStudents.find(s => String(s.username) === String(target.username)) || target
         : null;
@@ -365,6 +380,7 @@ function openStudentPasswordModal(username, displayName) {
   if (subtitleEl) {
     setMarqueeText(subtitleEl, `@${uname} · 관리자 비밀번호를 입력하면 학생 비밀번호가 표시됩니다.`);
   }
+  setPasswordLookupBusy(false);
   setPasswordResultVisible(false);
   if (resultLabel) resultLabel.textContent = '';
   if (resultValue) resultValue.textContent = '';
