@@ -2420,7 +2420,8 @@ input:focus, select:focus {
 }
 
 .reward-chip-info {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 6px;
   flex-wrap: nowrap;
@@ -2428,10 +2429,26 @@ input:focus, select:focus {
   flex: 1 1 180px;
 }
 
-.reward-chip-label {
+.reward-dates {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 3px;
+  font-size: .79rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.reward-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.reward-heading .reward-chip-label {
+  width: auto;
   font-weight: 700;
   min-width: 0;
-  flex: 1;
+  flex: 0 1 auto;
 }
 
 .reward-chip-state {
@@ -2973,7 +2990,21 @@ input:focus, select:focus {
   color: var(--text-main);
   box-shadow: 0 5px 0 var(--pink-main);
 }
-#memoDialog::backdrop { background: rgba(56, 34, 39, .42); }
+#memoDialog[open] {
+  animation: modalCardSlideUpIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+#memoDialog::backdrop {
+  background: rgba(92, 58, 33, .42);
+  backdrop-filter: blur(4px);
+  animation: modalBackdropFadeIn 0.24s ease forwards;
+}
+#memoDialog[open].is-closing {
+  pointer-events: none;
+  animation: modalCardSlideDownOut 0.24s cubic-bezier(0.32, 0, 0.67, 0) forwards;
+}
+#memoDialog.is-closing::backdrop {
+  animation: modalBackdropFadeOut 0.22s ease forwards;
+}
 #memoForm { display: grid; gap: 10px; }
 #memoTitle { font: 1.25rem 'Jua', sans-serif; overflow-wrap: anywhere; }
 #memoInput { min-width: 0; background: white; }
@@ -3064,3 +3095,23 @@ input:focus, select:focus {
   min-width: 0;
   max-width: 100%;
 }
+
+#stickerModal .modal-card { max-width: 510px; }
+#stickerStudent { white-space: normal; overflow-wrap: anywhere; }
+#stickerModal .modal-body { gap: 18px; padding-top: 18px; }
+#stickerModal .sticker-field-label { font-size: .85rem; }
+#stickerModal select { min-height: 48px; }
+#stickerApply { width: 100%; min-height: 44px; }
+
+/* 팝업 뒤의 목록은 제자리에 두고 내부 내용만 스크롤 */
+html:has(:is(.modal-backdrop, .history-modal-backdrop):not(.hidden), dialog[open]),
+body:has(:is(.modal-backdrop, .history-modal-backdrop):not(.hidden), dialog[open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html { scrollbar-gutter: stable; }
+.modal-backdrop, .history-modal-backdrop, .modal-body, .history-modal-body, #memoDialog {
+  overscroll-behavior: contain;
+}
+.delta-wheel-box { touch-action: none; -webkit-user-select: none; }
+.sticker-badge.is-saving { background: var(--ribbon-blue-soft); }
