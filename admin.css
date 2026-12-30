@@ -3096,11 +3096,17 @@ input:focus, select:focus {
   max-width: 100%;
 }
 
-#stickerModal .modal-card { max-width: 510px; }
+#stickerModal .modal-card { max-width: 680px; }
 #stickerStudent { white-space: normal; overflow-wrap: anywhere; }
 #stickerModal .modal-body { gap: 18px; padding-top: 18px; }
 #stickerModal .sticker-field-label { font-size: .85rem; }
-#stickerModal select { min-height: 48px; }
+#stickerModal select { min-height: 48px; width: 100%; min-width: 0; }
+#stickerModal .sticker-drawer-grid { align-items: start; }
+@media (max-width: 659px) {
+  #stickerModal .sticker-drawer-grid { grid-template-columns: minmax(0, 1fr); }
+}
+#studentPasswordVerifyForm button[type="submit"] { min-width: 112px; }
+#studentPasswordVerifyForm button[type="submit"]:disabled { cursor: progress; }
 #stickerApply { width: 100%; min-height: 44px; }
 
 /* 팝업 뒤의 목록은 제자리에 두고 내부 내용만 스크롤 */
