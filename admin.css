@@ -1305,6 +1305,21 @@ input:focus, select:focus {
   background: linear-gradient(135deg, var(--pink-light) 0%, var(--pink-soft) 100%);
 }
 
+.summary-chip.pending-alert,
+.pending-entry-card.pending-alert,
+.pending-entry-card.pending-alert:not(:disabled):hover {
+  background: #ffe66b;
+  box-shadow: 0 3px 0 #efb52a;
+}
+.pending-alert :is(.summary-label, .pending-entry-label) { color: var(--outline-brown); }
+@keyframes pendingApprovalGlow {
+  0%, 100% { background-color: #fff7ca; }
+  50% { background-color: #ffdf45; box-shadow: 0 3px 0 #efb52a, 0 0 12px #ffcf44bf; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pending-alert { animation: pendingApprovalGlow 1.4s ease-in-out infinite; }
+}
+
 .pending-entry-label {
   font-size: 0.92rem;
   color: var(--text-muted);
@@ -3217,7 +3232,9 @@ html { scrollbar-gutter: stable; }
 
 .activity-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .activity-top h3 { margin:0; }
-#activityReset { background:white; font-size:.85rem; padding:6px 12px; }
+.activity-button { display:inline-flex; align-items:center; justify-content:center; gap:7px; }
+.activity-button:focus-visible { outline:3px solid var(--pink-deep); outline-offset:5px; }
+#activityReset { border-radius:999px; padding:8px 12px; font-size:.88rem; }
 .activity-filters { display:grid; grid-template-columns:minmax(0,1fr) 155px 170px; gap:8px; margin:16px 0 8px; }
 .activity-filters > * { width:100%; min-width:0; margin:0; height:43px; padding:8px 10px; }
 #activityStatus { color:var(--text-muted); font-size:.9rem; }
@@ -3230,7 +3247,7 @@ html { scrollbar-gutter: stable; }
 .activity-kind.earn { background:#fff0bb; }
 .activity-kind.use { background:#d8f6e8; }
 .activity-kind.undo { background:#efe5fa; }
-#activityMore { width:100%; margin-top:15px; }
+#activityMore { width:100%; margin-top:18px; background-color:var(--pink-main); border-radius:16px; gap:10px; }
 @media(max-width:720px) {
   .activity-filters { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); }
   #activitySearch { grid-column:1/-1; }
