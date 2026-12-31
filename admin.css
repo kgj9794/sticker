@@ -967,7 +967,7 @@ input:focus, select:focus {
   background: var(--pink-light);
 }
 
-.menu-item:nth-child(3) .menu-num {
+.menu-item-danger .menu-num {
   background: var(--danger-bg);
   border-color: var(--danger-border);
   color: var(--danger-text);
@@ -1023,6 +1023,7 @@ input:focus, select:focus {
 
 /* 카테고리 상세 화면 */
 .category-detail-wrapper {
+  overflow-anchor: none;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -2980,7 +2981,7 @@ input:focus, select:focus {
 }
 
 /* 승인 학생 비고 메모 */
-#memoDialog {
+:is(#memoDialog, #renameDialog) {
   margin: auto;
   width: min(420px, calc(100% - 32px));
   padding: 22px;
@@ -2990,29 +2991,29 @@ input:focus, select:focus {
   color: var(--text-main);
   box-shadow: 0 5px 0 var(--pink-main);
 }
-#memoDialog[open] {
+:is(#memoDialog, #renameDialog)[open] {
   animation: modalCardSlideUpIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-#memoDialog::backdrop {
+:is(#memoDialog, #renameDialog)::backdrop {
   background: rgba(92, 58, 33, .42);
   backdrop-filter: blur(4px);
   animation: modalBackdropFadeIn 0.24s ease forwards;
 }
-#memoDialog[open].is-closing {
+:is(#memoDialog, #renameDialog)[open].is-closing {
   pointer-events: none;
   animation: modalCardSlideDownOut 0.24s cubic-bezier(0.32, 0, 0.67, 0) forwards;
 }
-#memoDialog.is-closing::backdrop {
+:is(#memoDialog, #renameDialog).is-closing::backdrop {
   animation: modalBackdropFadeOut 0.22s ease forwards;
 }
-#memoForm { display: grid; gap: 10px; }
-#memoTitle { font: 1.25rem 'Jua', sans-serif; overflow-wrap: anywhere; }
-#memoInput { min-width: 0; background: white; }
-#memoHelp, #memoError { color: var(--text-muted); font-size: .84rem; line-height: 1.5; }
-#memoError { color: var(--danger-text); }
-#memoError:empty { display: none; }
-#memoForm button { min-height: 40px; min-width: 76px; }
-#memoForm .sticker-drawer-actions { margin-top: 6px; }
+:is(#memoForm, #renameForm) { display: grid; gap: 10px; }
+:is(#memoTitle, #renameTitle) { font: 1.25rem 'Jua', sans-serif; overflow-wrap: anywhere; }
+:is(#memoInput, #renameInput) { min-width: 0; background: white; }
+#memoHelp, :is(#memoError, #renameError) { color: var(--text-muted); font-size: .84rem; line-height: 1.5; }
+:is(#memoError, #renameError) { color: var(--danger-text); }
+:is(#memoError, #renameError):empty { display: none; }
+:is(#memoForm, #renameForm) button { min-height: 40px; min-width: 76px; }
+:is(#memoForm, #renameForm) .sticker-drawer-actions { margin-top: 6px; }
 
 #sessionCountdownText { font-variant-numeric: tabular-nums; }
 @media (max-width: 460px) {
@@ -3116,8 +3117,126 @@ body:has(:is(.modal-backdrop, .history-modal-backdrop):not(.hidden), dialog[open
   overscroll-behavior: none;
 }
 html { scrollbar-gutter: stable; }
-.modal-backdrop, .history-modal-backdrop, .modal-body, .history-modal-body, #memoDialog {
+.modal-backdrop, .history-modal-backdrop, .modal-body, .history-modal-body, :is(#memoDialog, #renameDialog) {
   overscroll-behavior: contain;
 }
 .delta-wheel-box { touch-action: none; -webkit-user-select: none; }
 .sticker-badge.is-saving { background: var(--ribbon-blue-soft); }
+
+.batch-selectable { cursor: pointer; user-select: none; }
+.batch-selectable:focus-within { outline: 2px solid var(--outline-brown); }
+#approvedList .milestone-reset {
+  align-self: flex-start;
+  background: #fff1bc;
+  color: var(--outline-brown);
+  padding: 5px 10px;
+}
+#scrollTopButton {
+  position: fixed;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  right: calc(16px + env(safe-area-inset-right));
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  color: var(--outline-brown);
+  background: var(--pink-main);
+  border: 2px solid currentColor;
+  box-shadow: 0 3px 0 var(--outline-brown), 0 6px 14px #5c3a2124;
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(12px) scale(.85);
+  transition: opacity .2s ease, transform .24s ease, visibility 0s linear .24s;
+}
+#scrollTopButton.is-visible {
+  visibility: visible;
+  pointer-events: auto;
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s;
+}
+#scrollTopButton.is-visible:hover { transform: translateY(-3px); }
+#scrollTopButton.is-visible:active { transform: scale(.94); }
+@media (prefers-reduced-motion: reduce) {
+  #scrollTopButton { transition: none; }
+}
+
+#memoForm .sticker-drawer-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+}
+#memoForm .sticker-drawer-actions button { min-width: 0; padding-inline: 10px; }
+#renameOpen { justify-self: start; background: var(--ribbon-blue-soft); word-break: keep-all; }
+#renameStudent { color: var(--text-muted); font-size: .9rem; overflow-wrap: anywhere; }
+#renameDialog::backdrop { backdrop-filter: blur(2px); }
+@media (max-width: 360px) {
+  #memoDialog { padding: 15px; }
+  #memoForm .sticker-drawer-actions button { padding-inline: 6px; font-size: .85rem; }
+}
+
+/* 숫자만 앞뒤로 접히며 전환된다. 실제 텍스트는 항상 최신 값이다. */
+.flip-number {
+  display: inline-block;
+  position: relative;
+  vertical-align: baseline;
+  perspective: 180px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.flip-number::before, .flip-number > span {
+  display: block;
+  transform-origin: center;
+  backface-visibility: hidden;
+}
+.flip-number::before {
+  content: attr(data-before);
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  animation: digitOut .11s ease-in forwards;
+}
+.flip-number > span { animation: digitIn .17s .105s cubic-bezier(.2,.75,.25,1) both; }
+@keyframes digitOut {
+  from { transform: rotateX(0); opacity: 1; }
+  to { transform: rotateX(90deg); opacity: .35; }
+}
+@keyframes digitIn {
+  from { transform: rotateX(-90deg); opacity: .4; }
+  to { transform: rotateX(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flip-number::before { display: none; }
+  .flip-number > span { animation: none; }
+}
+
+.activity-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.activity-top h3 { margin:0; }
+#activityReset { background:white; font-size:.85rem; padding:6px 12px; }
+.activity-filters { display:grid; grid-template-columns:minmax(0,1fr) 155px 170px; gap:8px; margin:16px 0 8px; }
+.activity-filters > * { width:100%; min-width:0; margin:0; height:43px; padding:8px 10px; }
+#activityStatus { color:var(--text-muted); font-size:.9rem; }
+#activityStatus:empty { display:none; }
+.activity-day { margin:18px 0 4px; padding:8px 12px; border-radius:10px; background:var(--pink-bg); font-size:.94rem; }
+.activity-item { display:grid; grid-template-columns:55px 98px minmax(115px,1fr) minmax(0,1.5fr); align-items:center; gap:10px; padding:13px 10px; border-bottom:1px solid #f5dce2; font-size:.93rem; overflow-wrap:anywhere; }
+.activity-clock,.activity-who small { color:var(--text-muted); font-variant-numeric:tabular-nums; }
+.activity-kind { border-radius:20px; padding:5px 6px; font-size:.82rem; font-weight:700; text-align:center; background:#d9f2ff; }
+.activity-kind.take { background:#ffe1e8; }
+.activity-kind.earn { background:#fff0bb; }
+.activity-kind.use { background:#d8f6e8; }
+.activity-kind.undo { background:#efe5fa; }
+#activityMore { width:100%; margin-top:15px; }
+@media(max-width:720px) {
+  .activity-filters { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); }
+  #activitySearch { grid-column:1/-1; }
+  .activity-item { grid-template-columns:44px 85px minmax(0,1fr); padding:12px 0; gap:6px; font-size:.86rem; }
+  .activity-detail { grid-column:2/-1; }
+  .activity-kind { font-size:.77rem; }
+  .quick-pill { padding-inline:8px; font-size:.78rem; }
+  .quick-switch-pills { flex-wrap:wrap; }
+}
