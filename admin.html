@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="admin.css?v=lookup6" />
+  <link rel="stylesheet" href="admin.css?v=activity15" />
 </head>
 <body>
   <section id="loginSection" class="login-wrap">
@@ -154,8 +154,27 @@
             <span class="menu-arrow" aria-hidden="true">›</span>
           </button>
 
-          <button type="button" class="hub-card menu-item" data-category="stickers">
+          <button type="button" class="hub-card menu-item" data-category="activity">
             <span class="hub-step menu-num">02</span>
+            <span class="menu-text-group">
+              <strong class="hub-title menu-label marquee-viewport" data-marquee="true">
+                <span class="marquee-track">
+                  <span class="marquee-text">이력 관리</span>
+                  <span class="marquee-text marquee-clone" aria-hidden="true"></span>
+                </span>
+              </strong>
+              <span class="hub-desc menu-sub marquee-viewport" data-marquee="true">
+                <span class="marquee-track">
+                  <span class="marquee-text">스티커 지급·회수 및 상품 발생·사용</span>
+                  <span class="marquee-text marquee-clone" aria-hidden="true"></span>
+                </span>
+              </span>
+            </span>
+            <span class="menu-arrow" aria-hidden="true">›</span>
+          </button>
+
+          <button type="button" class="hub-card menu-item" data-category="stickers">
+            <span class="hub-step menu-num">03</span>
             <span class="menu-text-group">
               <strong class="hub-title menu-label marquee-viewport" data-marquee="true">
                 <span class="marquee-track">
@@ -174,7 +193,7 @@
           </button>
 
           <button type="button" class="hub-card hub-card-danger menu-item menu-item-danger" data-category="danger">
-            <span class="hub-step hub-step-danger menu-num">03</span>
+            <span class="hub-step hub-step-danger menu-num">04</span>
             <span class="menu-text-group">
               <strong class="hub-title hub-title-danger menu-label marquee-viewport" data-marquee="true">
                 <span class="marquee-track">
@@ -201,6 +220,7 @@
             <button type="button" id="backToCategoriesBtn" class="btn-outline back-nav-btn" aria-label="이전 메뉴로 뒤로가기">&lt;</button>
             <div class="quick-switch-pills" role="tablist" aria-label="카테고리 빠른 전환">
               <button type="button" class="quick-pill" data-category="students">학생 관련</button>
+              <button type="button" class="quick-pill" data-category="activity">이력 관리</button>
               <button type="button" class="quick-pill" data-category="stickers">스티커 관련</button>
               <button type="button" class="quick-pill quick-pill-danger" data-category="danger">Danger Zone</button>
             </div>
@@ -366,11 +386,54 @@
           </div>
         </div>
 
-        <!-- 2. 스티커 관련 -->
-        <div id="panel-stickers" class="category-panel hidden">
+        <!-- 2. 이력 관리 -->
+        <div id="panel-activity" class="category-panel hidden">
           <div class="category-header-row">
             <div class="category-header">
               <span class="category-step">02</span>
+              <div>
+                <h2 class="category-title marquee-viewport" data-marquee="true">
+                  <span class="marquee-track">
+                    <span class="marquee-text">이력 관리</span>
+                    <span class="marquee-text marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </h2>
+                <p class="category-desc marquee-viewport" data-marquee="true">
+                  <span class="marquee-track">
+                    <span class="marquee-text">학생별 스티커 지급·회수와 상품 발생·사용·취소 내역을 최신순으로 확인합니다.</span>
+                    <span class="marquee-text marquee-clone" aria-hidden="true"></span>
+                  </span>
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <section class="panel-card">
+            <div class="activity-top">
+              <h3>전체 이력 <span id="activityCount" class="count-pill"></span></h3>
+              <button type="button" id="activityReset">필터 초기화</button>
+            </div>
+            <div class="activity-filters">
+              <input id="activitySearch" type="search" aria-label="이력 검색" placeholder="이름, 아이디, 사유, 상품명 검색">
+              <select id="activityType" aria-label="행위 선택">
+                <option value="">모든 행위</option>
+                <option value="give">스티커 지급</option><option value="take">스티커 회수</option>
+                <option value="earn">상품 발생</option><option value="use">상품 사용</option>
+                <option value="undo">사용 취소</option>
+              </select>
+              <input id="activityDate" type="date" aria-label="이력 날짜">
+            </div>
+            <p id="activityStatus" role="status"></p>
+            <div id="activityList"></div>
+            <button type="button" id="activityMore" class="hidden">이력 더 보기</button>
+          </section>
+        </div>
+
+        <!-- 3. 스티커 관련 -->
+        <div id="panel-stickers" class="category-panel hidden">
+          <div class="category-header-row">
+            <div class="category-header">
+              <span class="category-step">03</span>
               <div>
                 <h2 class="category-title marquee-viewport" data-marquee="true">
                   <span class="marquee-track">
@@ -459,11 +522,11 @@
           </div>
         </div>
 
-        <!-- 3. Danger Zone -->
+        <!-- 4. Danger Zone -->
         <div id="panel-danger" class="category-panel hidden">
           <div class="category-header-row">
             <div class="category-header danger-header">
-              <span class="category-step danger-step">03</span>
+              <span class="category-step danger-step">04</span>
               <div>
                 <h2 class="category-title danger-title marquee-viewport" data-marquee="true">
                   <span class="marquee-track">
@@ -483,7 +546,7 @@
 
           <div class="grid-16-9-2col">
             <div class="panel-card danger-card">
-              <h3>개별 학생 완전 삭제</h3>
+              <h3>개별 학생 완전 삭제 <span id="dangerStudentCount" class="count-pill">0명</span></h3>
               <p class="helper-text marquee-viewport" data-marquee="true">
                 <span class="marquee-track">
                   <span class="marquee-text">이름 또는 아이디로 학생을 조회하고 해당 학생의 스티커·상품·기록을 삭제합니다.</span>
@@ -518,6 +581,9 @@
         </div>
       </section>
     </main>
+    <button id="scrollTopButton" type="button" aria-label="맨 위로 이동" title="맨 위로" tabindex="-1">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11l7-7 7 7M12 4v16"/></svg>
+    </button>
   </div>
 
   <!-- 로그아웃 확인 팝업 (학생 화면과 동일한 스타일) -->
@@ -642,7 +708,7 @@
       <div class="modal-header">
         <div>
           <h3 id="stickerTitle">스티커 변경</h3>
-          <p id="stickerStudent" class="modal-subtitle"></p>
+          <p id="stickerStudent" aria-live="polite" class="modal-subtitle"></p>
         </div>
         <button type="button" class="modal-close-btn" id="closeSticker" aria-label="스티커 변경 닫기">✕</button>
       </div>
@@ -676,16 +742,30 @@
   <dialog id="memoDialog" aria-labelledby="memoTitle">
     <form id="memoForm">
       <h3 id="memoTitle">비고 메모</h3>
-      <label for="memoInput">이름 옆에 표시할 메모</label>
+      <label for="memoInput">아이디 옆에 표시할 메모</label>
       <input id="memoInput" maxlength="200" autocomplete="off" placeholder="예) 수요일 방과후" aria-describedby="memoHelp">
       <p id="memoHelp">최대 200자 · 내용을 비워 저장하면 메모가 삭제됩니다.</p>
       <p id="memoError" role="alert"></p>
       <div class="sticker-drawer-actions">
+        <button type="button" id="renameOpen" class="btn-outline btn-sm" aria-haspopup="dialog" aria-controls="renameDialog">이름 바꾸기</button>
         <button type="button" id="memoCancel" class="btn-outline btn-sm">취소</button>
         <button type="submit" id="memoSave" class="btn-primary btn-sm">저장</button>
       </div>
     </form>
   </dialog>
-  <script src="admin.js?v=lookup6"></script>
+  <dialog id="renameDialog" aria-labelledby="renameTitle" aria-describedby="renameStudent">
+    <form id="renameForm">
+      <h3 id="renameTitle">이름 바꾸기</h3>
+      <p id="renameStudent"></p>
+      <label for="renameInput">새 이름</label>
+      <input type="text" id="renameInput" autocomplete="off" required autofocus>
+      <p id="renameError" role="alert"></p>
+      <div class="sticker-drawer-actions">
+        <button type="button" id="renameCancel" class="btn-outline btn-sm">취소</button>
+        <button type="submit" id="renameSave" class="btn-primary btn-sm">변경하기</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="admin.js?v=queue16"></script>
 </body>
 </html>
