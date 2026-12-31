@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="admin.css?v=activity15" />
+  <link rel="stylesheet" href="admin.css?v=pending19" />
 </head>
 <body>
   <section id="loginSection" class="login-wrap">
@@ -159,7 +159,7 @@
             <span class="menu-text-group">
               <strong class="hub-title menu-label marquee-viewport" data-marquee="true">
                 <span class="marquee-track">
-                  <span class="marquee-text">이력 관리</span>
+                  <span class="marquee-text">이력 조회</span>
                   <span class="marquee-text marquee-clone" aria-hidden="true"></span>
                 </span>
               </strong>
@@ -220,7 +220,7 @@
             <button type="button" id="backToCategoriesBtn" class="btn-outline back-nav-btn" aria-label="이전 메뉴로 뒤로가기">&lt;</button>
             <div class="quick-switch-pills" role="tablist" aria-label="카테고리 빠른 전환">
               <button type="button" class="quick-pill" data-category="students">학생 관련</button>
-              <button type="button" class="quick-pill" data-category="activity">이력 관리</button>
+              <button type="button" class="quick-pill" data-category="activity">이력 조회</button>
               <button type="button" class="quick-pill" data-category="stickers">스티커 관련</button>
               <button type="button" class="quick-pill quick-pill-danger" data-category="danger">Danger Zone</button>
             </div>
@@ -386,7 +386,7 @@
           </div>
         </div>
 
-        <!-- 2. 이력 관리 -->
+        <!-- 2. 이력 조회 -->
         <div id="panel-activity" class="category-panel hidden">
           <div class="category-header-row">
             <div class="category-header">
@@ -394,7 +394,7 @@
               <div>
                 <h2 class="category-title marquee-viewport" data-marquee="true">
                   <span class="marquee-track">
-                    <span class="marquee-text">이력 관리</span>
+                    <span class="marquee-text">이력 조회</span>
                     <span class="marquee-text marquee-clone" aria-hidden="true"></span>
                   </span>
                 </h2>
@@ -411,10 +411,15 @@
           <section class="panel-card">
             <div class="activity-top">
               <h3>전체 이력 <span id="activityCount" class="count-pill"></span></h3>
-              <button type="button" id="activityReset">필터 초기화</button>
+              <button type="button" id="activityReset" class="btn-ribbon btn-sm activity-button">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 5v6h6M3.3 11a9 9 0 1 1 1.8 6.8"/>
+                </svg>
+                필터 초기화
+              </button>
             </div>
             <div class="activity-filters">
-              <input id="activitySearch" type="search" aria-label="이력 검색" placeholder="이름, 아이디, 사유, 상품명 검색">
+              <input id="activitySearch" type="search" aria-label="이력 검색" placeholder="이름, 아이디, 메모, 사유, 상품명 검색">
               <select id="activityType" aria-label="행위 선택">
                 <option value="">모든 행위</option>
                 <option value="give">스티커 지급</option><option value="take">스티커 회수</option>
@@ -425,7 +430,16 @@
             </div>
             <p id="activityStatus" role="status"></p>
             <div id="activityList"></div>
-            <button type="button" id="activityMore" class="hidden">이력 더 보기</button>
+            <button type="button" id="activityMore" class="btn-ribbon activity-button hidden">
+              <svg aria-hidden="true" width="23" height="18" viewBox="0 0 28 20" stroke="currentColor" stroke-width="1.8" fill="var(--pink-light)">
+                <path d="M13 9Q2 -4 2 7V13Q2 24 13 11ZM15 9Q26 -4 26 7V13Q26 24 15 11Z"/>
+                <circle cx="14" cy="10" r="3.5" fill="var(--pink-deep)"/>
+              </svg>
+              이력 더 보기
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m3 6 5 5 5-5"/>
+              </svg>
+            </button>
           </section>
         </div>
 
@@ -766,6 +780,6 @@
       </div>
     </form>
   </dialog>
-  <script src="admin.js?v=queue16"></script>
+  <script src="admin.js?v=pending19"></script>
 </body>
 </html>
