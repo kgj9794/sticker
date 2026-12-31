@@ -2330,6 +2330,9 @@ function startSessionCountdown(expiresAt = Date.now() + SESSION_DURATION_MS) {
 }
 
 function syncHubSummary() {
+  const hasPending = pendingStudents.length > 0;
+  hubPendingSummary?.closest('.summary-chip')?.classList.toggle('pending-alert', hasPending);
+  pendingEntryCardBtn?.classList.toggle('pending-alert', hasPending);
   const activeTipsCount = stickerTips.filter(t => !t.isDeleted).length;
   if (hubPendingSummary) setCounterText(hubPendingSummary, `${pendingStudents.length}명`);
   if (hubApprovedSummary) setCounterText(hubApprovedSummary, `${approvedStudents.length}명`);
@@ -3234,6 +3237,7 @@ function logout(msg, options = {}) {
   if (memoDialog.open) memoDialog.close();
   approvedStudents = [];
   pendingStudents = [];
+  syncHubSummary();
   for (const list of [approvedList, pendingList, dangerStudentList]) if (list) list.replaceChildren();
   clearAllStatusStack();
   clearInterval(countdownInterval);
@@ -4142,6 +4146,7 @@ document.getElementById('memoForm').addEventListener('submit', async e => {
     if (res.status !== 'success') throw new Error(res.message || '저장하지 못했습니다.');
     const current = approvedStudents.find(s => s.username === target.username);
     if (current) current.memo = res.memo;
+    if (activeCategory === 'activity') drawActivity();
     if (memoTarget === target) closeMemoEditor();
     renderApprovedList();
     showToast(res.memo ? '메모를 저장했습니다.' : '메모를 지웠습니다.');
@@ -4570,7 +4575,7 @@ function escapeJs(str) {
   }
 })();
 
-// 이력 관리는 카테고리를 열 때만 전체 기록을 요청한다.
+// 이력 조회는 카테고리를 열 때만 전체 기록을 요청한다.
 const activityEl = id => document.getElementById('activity' + id);
 const activityLabels = {give:'스티커 지급', take:'스티커 회수', earn:'상품 발생', use:'상품 사용', undo:'사용 취소'};
 let activityRows = [], activityVersion = 0, activityTimer, activityLimit = 50;
@@ -4597,7 +4602,11 @@ function drawActivity() {
   const query = activityEl('Search').value.trim().toLowerCase();
   const type = activityEl('Type').value;
   const date = activityEl('Date').value;
-  const rows = activityRows.filter(r => (!type || type === r.kind) && (!date || date === r.day) && r.search.includes(query));
+  const memos = new Map(approvedStudents.map(s => [
+    String(s.username).trim().toLowerCase(), String(s.memo || '').trim()
+  ]));
+  const rows = activityRows.filter(r => (!type || type === r.kind) && (!date || date === r.day) &&
+    (r.search.includes(query) || memos.get(r.user)?.toLowerCase().includes(query)));
   setCounterText(activityEl('Count'), rows.length+'건');
   activityEl('Status').textContent = rows.length ? '' : activityRows.length ? '조건에 맞는 이력이 없습니다.' : '아직 기록된 이력이 없습니다.';
   const fragment = document.createDocumentFragment();
@@ -4619,7 +4628,8 @@ function drawActivity() {
     add(item,'span','activity-kind '+r.kind,activityLabels[r.kind]);
     const who = add(item,'div','activity-who');
     add(who,'strong','',r.name);
-    add(who,'small','', ' @'+r.user);
+    const memo = memos.get(r.user);
+    add(who,'small','', ' @'+r.user + (memo ? ' (' + memo + ')' : ''));
     add(item,'div','activity-detail',r.detail);
   }
   activityEl('List').replaceChildren(fragment);
