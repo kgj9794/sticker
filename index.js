@@ -70,6 +70,8 @@ const registerNotice = document.getElementById('registerNotice');
 
 const loginId = document.getElementById('loginId');
 const loginPw = document.getElementById('loginPw');
+const prefillNotice = document.getElementById('prefillNotice');
+const pendingLoginNotice = document.getElementById('pendingLoginNotice');
 const regName = document.getElementById('regName');
 const regId = document.getElementById('regId');
 const checkIdBtn = document.getElementById('checkIdBtn');
@@ -977,6 +979,59 @@ bindModalDragGuard(rewardModal);
 bindModalDragGuard(logsModal);
 bindModalDragGuard(logoutModal);
 
+// 가입 직후의 입력값은 인증된 세션과 별도로 보관한다.
+function registrationRecord(mode, record) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('sticker_student_registration', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('prefill');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      try {
+        const tx = db.transaction('prefill', mode === 'read' ? 'readonly' : 'readwrite');
+        const store = tx.objectStore('prefill');
+        const operation = mode === 'read' ? store.get('latest')
+          : mode === 'clear' ? store.delete('latest') : store.put(record, 'latest');
+        tx.oncomplete = () => resolve(operation.result);
+        tx.onabort = () => reject(tx.error);
+      } catch (error) {
+        reject(error);
+      } finally {
+        db.close();
+      }
+    };
+  });
+}
+
+async function rememberRegistration(username, password) {
+  try {
+    const key = await crypto.subtle.generateKey({name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const bytes = new TextEncoder().encode(JSON.stringify({username, password}));
+    const encrypted = await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, bytes);
+    await registrationRecord('write', {key, iv, encrypted});
+    return true;
+  } catch {
+    await registrationRecord('clear').catch(() => {});
+    return false;
+  }
+}
+
+async function prefillRegistration() {
+  try {
+    const record = await registrationRecord('read');
+    if (!record) return;
+    const bytes = await crypto.subtle.decrypt({name:'AES-GCM', iv:record.iv}, record.key, record.encrypted);
+    const {username, password} = JSON.parse(new TextDecoder().decode(bytes));
+    if (currentSession || loginId.value || loginPw.value || !username || !password) return;
+    loginId.value = username;
+    loginPw.value = password;
+    prefillNotice.hidden = false;
+  } catch {
+    // 브라우저에서 저장소를 차단한 경우에도 직접 로그인할 수 있다.
+  }
+}
+
 function savePersistentSession(session, stickersCount = null) {
   try {
     const existing = loadPersistentSession();
@@ -1391,6 +1446,10 @@ function getOwnedRewardsList() {
   return ownedList;
 }
 
+function shouldShowRewardPopup(info) {
+  return info.achieved && info.status === 'owned' && !info.usedAt && !info.popupShown;
+}
+
 function findUnshownAchievedRewards(count, rewards, rewardClaims) {
   const safeCount = Number(count) || 0;
   if (safeCount < 10) return [];
@@ -1401,7 +1460,7 @@ function findUnshownAchievedRewards(count, rewards, rewardClaims) {
 
   for (let m = 10; m <= maxMilestone; m += 10) {
     const info = getClaimInfoForMilestone(m, safeCount, rewards, claims);
-    if (info.achieved && !info.popupShown) {
+    if (shouldShowRewardPopup(info)) {
       unshown.push({
         milestone: m,
         rewardTitle: info.rewardTitle || `${m}개 달성 상품`
@@ -1427,7 +1486,7 @@ function findNewlyUnlockedOnRefresh(prevCount, nextCount, rewards, rewardClaims)
   for (let m = startMilestone; m <= maxMilestone; m += 10) {
     if (safePrev < m && safeNext >= m) {
       const info = getClaimInfoForMilestone(m, safeNext, rewards, claims);
-      if (info.popupShown) continue;
+      if (!shouldShowRewardPopup(info)) continue;
 
       unlocked.push({
         milestone: m,
@@ -1488,9 +1547,17 @@ function triggerDoubleShortVibrate() {
 
 function showNextRewardUnlockedPopup() {
   if (!rewardUnlockedModal || !rewardUnlockedTitle || !rewardUnlockedGif) return;
-  if (rewardUnlockQueue.length === 0) return;
-
-  const nextReward = rewardUnlockQueue.shift();
+  // 대기 중에 사용 처리된 상품도 건너뛴다.
+  let nextReward;
+  while (rewardUnlockQueue.length) {
+    const candidate = rewardUnlockQueue.shift();
+    const info = getClaimInfoForMilestone(candidate.milestone, currentState.stickers,
+      currentState.rewards, currentState.rewardClaims);
+    if (shouldShowRewardPopup(info)) {
+      nextReward = candidate;
+      break;
+    }
+  }
   if (!nextReward) return;
 
   persistRewardPopupShownToDb(nextReward.milestone);
@@ -1524,12 +1591,11 @@ function closeRewardUnlockedPopup() {
     rewardUnlockedModal.classList.add('hidden');
     rewardUnlockedModal.style.display = 'none';
 
-    if (rewardUnlockQueue.length > 0) {
-      showNextRewardUnlockedPopup();
-    } else if (activeModalType === 'rewardUnlocked') {
+    if (activeModalType === 'rewardUnlocked') {
       activeModalType = null;
       document.body.classList.remove('modal-open');
     }
+    if (rewardUnlockQueue.length > 0) showNextRewardUnlockedPopup();
   }, 220);
 }
 
@@ -1939,6 +2005,7 @@ function performLogoutToAuthScreen() {
   lastRenderedPercent = null;
   setRefreshButtonSpinning(false);
   clearPersistentSession();
+  void registrationRecord('clear').catch(() => {});
   restoringSection.classList.add('hidden');
   registerSection.classList.add('hidden');
   hideNotice();
@@ -1972,6 +2039,7 @@ function performLogoutToAuthScreen() {
 async function restoreSessionOnBoot() {
   const saved = loadPersistentSession();
   if (!saved) {
+    void prefillRegistration();
     restoringSection.classList.add('hidden');
     authSection.classList.remove('hidden');
     enforceInfiniteGifPlayback(authSection, true);
@@ -2234,13 +2302,20 @@ registerForm.addEventListener('submit', async (e) => {
     });
 
     if (data.status === 'success') {
+      clearPersistentSession();
+      loginId.value = username;
+      loginPw.value = password;
+      prefillNotice.hidden = false;
+      const remembered = await rememberRegistration(username, password);
       resetRegisterFormState();
       dismissMobileKeyboard('register');
       hideActionLoadingOverlay(() => {
         registerSection.classList.add('hidden');
         authSection.classList.remove('hidden');
         enforceInfiniteGifPlayback(authSection, true);
-        showNotice(data.message, true);
+        pendingLoginNotice.hidden = false;
+        hideNotice();
+        if (!remembered) showNotice('이 브라우저에서는 다음 방문을 위해 로그인 정보를 저장할 수 없습니다.');
         showToast(data.message, 3000);
       });
     } else {
@@ -2261,9 +2336,14 @@ registerForm.addEventListener('submit', async (e) => {
   }
 });
 
+loginForm.addEventListener('input', () => {
+  pendingLoginNotice.hidden = true;
+});
+
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   hideNotice();
+  pendingLoginNotice.hidden = true;
 
   const username = loginId.value.trim().toLowerCase();
   const password = loginPw.value;
@@ -2301,6 +2381,8 @@ loginForm.addEventListener('submit', async (e) => {
         data.rewardClaims || {}
       );
 
+      await registrationRecord('clear').catch(() => {});
+      prefillNotice.hidden = true;
       loginForm.reset();
       enforceNoAutocompleteOnAuthInputs();
       dismissMobileKeyboard('login');
@@ -2311,6 +2393,12 @@ loginForm.addEventListener('submit', async (e) => {
           isFreshLogin: true,
           pendingUnlockRewards: unshownRewardsForLogin
         });
+      });
+    } else if (data.status === 'pending') {
+      hideActionLoadingOverlay(() => {
+        if (loginId.value.trim().toLowerCase() !== username || loginPw.value !== password) return;
+        pendingLoginNotice.hidden = false;
+        showToast(data.message || pendingLoginNotice.textContent, 3000);
       });
     } else {
       hideActionLoadingOverlay(() => {
