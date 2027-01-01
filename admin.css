@@ -1742,6 +1742,21 @@ input:focus, select:focus {
   white-space: nowrap;
 }
 
+#pendingList .item-row {
+  flex-flow: row wrap;
+  align-items: center;
+}
+
+#pendingList .item-meta {
+  flex: 1 1 130px;
+}
+
+#pendingList .action-group {
+  flex: 0 0 auto;
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
 .pending-check-label {
   display: inline-flex;
   align-items: center;
@@ -2635,6 +2650,18 @@ input:focus, select:focus {
 .danger-row {
   background: var(--danger-bg);
   border-color: #F2B5B5;
+  flex-flow: row wrap;
+  align-items: center;
+}
+
+.danger-row > .item-meta {
+  flex: 1 1 220px;
+}
+
+.danger-row > .action-group {
+  flex: 0 0 auto;
+  margin-left: auto;
+  justify-content: flex-end;
 }
 
 .danger-all-box {
@@ -3009,6 +3036,10 @@ input:focus, select:focus {
     grid-template-columns: minmax(320px, 5fr) minmax(420px, 7fr);
     gap: 18px;
     align-items: start;
+  }
+
+  #panel-danger > .grid-16-9-2col {
+    grid-template-columns: minmax(0, 11fr) minmax(340px, 9fr);
   }
 
   .grid-16-9-students {
