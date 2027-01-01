@@ -742,6 +742,31 @@ input:focus {
   border-top: 1.5px dashed var(--pink-main);
 }
 
+#pendingLoginNotice {
+  padding: 10px 12px;
+  border: 1px solid #efc65b;
+  border-radius: 14px;
+  background: #fff5c9;
+  color: var(--outline-brown);
+  font-size: .9rem;
+  font-weight: 700;
+  text-align: center;
+  word-break: keep-all;
+}
+
+#prefillNotice {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  background-color: var(--pink-light);
+  border-radius: 14px;
+  color: var(--outline-brown);
+  font-size: .85rem;
+  line-height: 1.6;
+  text-align: center;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+
 .notice-box {
   margin-top: 14px;
   padding: 12px 14px;
