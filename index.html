@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./index.css" />
+  <link rel="stylesheet" href="./index.css?v=pending4" />
 </head>
 <body>
   <!-- 로그인 중 / 새로고침 시 원형 로딩 오버레이 -->
@@ -60,11 +60,16 @@
           <span class="btn-spinner" aria-hidden="true"></span>
           <span class="btn-label">로그인하기</span>
         </button>
+        <p id="pendingLoginNotice" role="status" hidden>해당 계정은 승인 대기 중입니다.</p>
       </form>
 
       <!-- 로그인하기 버튼 아래 계정 만들기 이동 버튼 -->
       <div class="signup-below-wrap">
         <button type="button" id="openRegisterBtn" class="btn-secondary-outline">계정 만들기</button>
+        <p id="prefillNotice" hidden>
+          계정 생성 당시 아이디와 패스워드를 자동으로 기입합니다.<br />
+          (로그인 성공 이후엔 자동기입되지 않습니다.)
+        </p>
       </div>
 
       <div id="authNotice" class="notice-box hidden"></div>
@@ -285,6 +290,6 @@
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="./index.js"></script>
+  <script src="./index.js?v=reward5"></script>
 </body>
 </html>
