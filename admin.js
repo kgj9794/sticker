@@ -166,7 +166,6 @@ const batchSelectedSummary = document.getElementById('batchSelectedSummary');
 const batchSelectAllBtn = document.getElementById('batchSelectAllBtn');
 const batchReasonSelect = document.getElementById('batchReasonSelect');
 const batchCustomReasonInput = document.getElementById('batchCustomReasonInput');
-const batchDeltaWheelBox = document.getElementById('batchDeltaWheelBox');
 const batchDeltaMinusBtn = document.getElementById('batchDeltaMinusBtn');
 const batchDeltaValueText = document.getElementById('batchDeltaValueText');
 const batchDeltaPlusBtn = document.getElementById('batchDeltaPlusBtn');
@@ -1712,7 +1711,88 @@ function syncRewardView() {
   rewardToggle.setAttribute('aria-pressed', String(rewardView));
   rewardToggle.classList.toggle('is-active', rewardView);
   rewardToggle.textContent = '상품 우선으로 보기 ' + (rewardView ? 'ON' : 'OFF');
-  rewardTools.classList.toggle('hidden', !rewardView);
+  setModePanelVisible(rewardTools, rewardView);
+}
+
+let modeExitTimer = null;
+const panelMotions = new WeakMap();
+
+function setModePanelVisible(panel, open) {
+  const motion = panelMotions.get(panel);
+  if (!open && motion?.closing) return;
+  if (open || !panel.offsetHeight && !motion ||
+      !panel.animate || !window.matchMedia?.('(prefers-reduced-motion: no-preference)')?.matches) {
+    panel.classList.toggle('hidden', !open);
+    panel.inert = false;
+    return;
+  }
+  animateModePanel(panel, true);
+}
+
+function animateModePanel(panel, closing) {
+  const previous = panelMotions.get(panel);
+  panel.inert = closing;
+  if (previous && previous.closing !== closing) {
+    previous.closing = closing;
+    previous.animation.reverse();
+    return;
+  }
+  const height = panel.offsetHeight;
+  if (!height || !panel.animate || previous) return;
+  const gap = parseFloat(getComputedStyle(panel.parentElement).rowGap) || 0;
+  const collapsed = {
+    height:'0px', minHeight:'0px', paddingTop:'0px', paddingBottom:'0px',
+    borderTopWidth:'0px', borderBottomWidth:'0px', marginTop:-gap + 'px',
+    marginBottom:'0px', overflow:'hidden', opacity:0
+  };
+  const expanded = {height:height + 'px', overflow:'hidden', opacity:1};
+  const animation = panel.animate([collapsed, expanded], {
+    duration:300, easing:'cubic-bezier(.35,0,.25,1)', fill:'both'
+  });
+  const motion = {animation, closing};
+  panelMotions.set(panel, motion);
+  animation.onfinish = () => {
+    if (panelMotions.get(panel) !== motion) return;
+    panelMotions.delete(panel);
+    if (motion.closing) panel.classList.add('hidden');
+    panel.inert = false;
+    animation.cancel();
+  };
+  if (closing) {
+    animation.currentTime = 300;
+    animation.reverse();
+  }
+}
+
+
+function renderModeChange() {
+  clearTimeout(modeExitTimer);
+  const entering = isBatchStickerOpen || rewardView;
+  const motion = window.matchMedia?.('(prefers-reduced-motion: no-preference)')?.matches;
+  if (!motion) return renderApprovedList();
+
+  function slide(box, direction) {
+    const text = box.nextElementSibling;
+    const distance = box.classList.contains('pending-checkbox') ? 26 : 29;
+    const timing = {direction, duration: direction === 'normal' ? 260 : 180,
+      easing: direction === 'normal' ? 'cubic-bezier(.2,.8,.25,1)' : 'ease-in', fill:direction === 'reverse' ? 'both' : 'backwards'};
+    box.animate([{transform:'translateX(-22px)', opacity:0}, {transform:'translateX(0)', opacity:1}],timing);
+    text?.animate([{transform:'translateX(-' + distance + 'px)'}, {transform:'translateX(0)'}],timing);
+  }
+  if (entering) {
+    renderApprovedList();
+    animateModePanel(rewardView ? rewardTools : batchStickerPanel, false);
+  }
+  const boxes = approvedList.querySelectorAll('input[type="checkbox"]');
+  if (!boxes.length || !boxes[0].animate) {
+    if (!entering) renderApprovedList();
+    return;
+  }
+  boxes.forEach(box => slide(box, entering ? 'normal' : 'reverse'));
+  if (!entering) {
+    approvedList.inert = true;
+    modeExitTimer = setTimeout(renderApprovedList, 180);
+  }
 }
 
 rewardToggle.addEventListener('click', () => {
@@ -1722,7 +1802,7 @@ rewardToggle.addEventListener('click', () => {
   isBatchStickerOpen = false;
   openStickerDrawerUsername = null;
   syncBatchStickerUI();
-  renderApprovedList();
+  renderModeChange();
 });
 
 function renderRewardView() {
@@ -1779,6 +1859,7 @@ function renderRewardView() {
     card.append(label);
   }
   rewardAll.onclick = () => select(selectable, rewardSelection.size !== selectable.length);
+  const entries = [];
   for (const [s, rows] of groups) {
     const card = document.createElement('div');
     card.className = 'unused-rewards';
@@ -1786,8 +1867,9 @@ function renderRewardView() {
     for (const i of rows) {
       option(card, [i], `${i.reward.milestone}개 달성 · ${i.reward.rewardTitle}${i.reward.pending ? ' (저장 중)' : pendingRewards.has(i.key) ? ' (사용 처리 중)' : ''}`);
     }
-    approvedList.append(card);
+    entries.push([s,card]);
   }
+  renderInitialGroups(entries);
   update();
 }
 
@@ -1819,7 +1901,7 @@ function syncBatchStickerUI() {
   }
 
   if (batchStickerPanel) {
-    batchStickerPanel.classList.toggle('hidden', !isBatchStickerOpen);
+    setModePanelVisible(batchStickerPanel, isBatchStickerOpen);
   }
 
   if (batchReasonSelect) {
@@ -1863,7 +1945,6 @@ function syncBatchStickerUI() {
   }
   const allFilteredSelected = filtered.length > 0 && filtered.every(s => selectedBatchUsernames.has(String(s.username)));
   if (batchSelectAllBtn) {
-    batchSelectAllBtn.classList.toggle('hidden', !isBatchStickerOpen);
     batchSelectAllBtn.textContent = searching
       ? (allFilteredSelected ? '검색 결과 해제' : '검색 결과 선택')
       : (allFilteredSelected ? '전체 해제' : '전체 선택');
@@ -1900,7 +1981,7 @@ if (toggleBatchStickerBtn) {
       openStickerDrawerUsername = null;
     }
     syncBatchStickerUI();
-    renderApprovedList();
+    renderModeChange();
   });
 }
 
@@ -1955,17 +2036,6 @@ if (batchDeltaMinusBtn) {
 }
 if (batchDeltaPlusBtn) {
   batchDeltaPlusBtn.addEventListener('click', () => stepBatchDelta(1));
-}
-if (batchDeltaWheelBox) {
-  batchDeltaWheelBox.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    stepBatchDelta(e.deltaY < 0 ? 1 : -1);
-  }, { passive: false });
-
-  attachDragDeltaControl(batchDeltaWheelBox, () => batchDelta, (nextVal) => {
-    batchDelta = nextVal;
-    syncBatchStickerUI();
-  });
 }
 
 if (applyBatchStickerBtn) {
@@ -2047,55 +2117,6 @@ if (applyBatchStickerBtn) {
       renderApprovedList();
     }
   });
-}
-
-/* 드래그로 스티커 증감값(0 제외) 조절하는 헬퍼 */
-function attachDragDeltaControl(targetEl, getCurrentVal, setNextVal) {
-  if (!targetEl) return;
-  let dragging = false;
-  let startCoord = 0;
-  let startVal = 1;
-  let moved = false;
-
-  const computeFromOffset = (deltaPx) => {
-    const stepSize = 14;
-    const rawSteps = Math.round(deltaPx / stepSize);
-    let candidate = startVal + rawSteps;
-    if (candidate > MAX_STICKER_DELTA) candidate = MAX_STICKER_DELTA;
-    if (candidate < MIN_STICKER_DELTA) candidate = MIN_STICKER_DELTA;
-    if (candidate === 0) {
-      candidate = deltaPx >= 0 ? 1 : -1;
-    }
-    return normalizeNonZeroDelta(candidate, startVal);
-  };
-
-  let activeId = null;
-  const stop = e => {
-    if (activeId !== e.pointerId) return;
-    activeId = null;
-    dragging = false;
-    document.body.style.cursor = '';
-  };
-  targetEl.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || activeId !== null || e.target.closest('button')) return;
-    e.preventDefault();
-    activeId = e.pointerId;
-    targetEl.setPointerCapture(activeId);
-    dragging = true;
-    moved = false;
-    startCoord = e.clientY - e.clientX * 0.45;
-    startVal = normalizeNonZeroDelta(getCurrentVal(), 1);
-    document.body.style.cursor = 'ns-resize';
-  });
-  targetEl.addEventListener('pointermove', e => {
-    if (!dragging || activeId !== e.pointerId) return;
-    const diff = startCoord - (e.clientY - e.clientX * 0.45);
-    if (Math.abs(diff) >= 6) moved = true;
-    if (moved) setNextVal(computeFromOffset(diff));
-  });
-  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    targetEl.addEventListener(name, stop);
-  }
 }
 
 /* 우측 상단 스택형 상태 알림바 관리 */
@@ -3029,6 +3050,10 @@ function showCategoryHub() {
 window.addEventListener('popstate', (e) => {
   if (!adminToken || dashboardSection.classList.contains('hidden')) return;
 
+  if (changesDialog.open) {
+    closeChanges(false);
+    return;
+  }
   // 중첩 팝업에서 이전 단계로 돌아갈 때 학생 목록을 다시 그리지 않는다.
   if (memoDialog.open) {
     const destination = e.state?.adminModal;
@@ -3234,10 +3259,13 @@ function logout(msg, options = {}) {
   stickerVersions.clear();
   if (renameDialog.open) renameDialog.close();
   nameVersions.clear();
+  if (changesDialog.open) changesDialog.close();
   if (memoDialog.open) memoDialog.close();
   approvedStudents = [];
   pendingStudents = [];
   syncHubSummary();
+  clearTimeout(modeExitTimer);
+  approvedList.inert = false;
   for (const list of [approvedList, pendingList, dangerStudentList]) if (list) list.replaceChildren();
   clearAllStatusStack();
   clearInterval(countdownInterval);
@@ -4160,7 +4188,40 @@ document.getElementById('memoForm').addEventListener('submit', async e => {
   }
 });
 
+function studentInitial(student) {
+  const name = String(student.name || student.username || '').trim().normalize('NFC');
+  const code = name.charCodeAt(0) - 0xac00;
+  const first = code >= 0 && code < 11172 ? 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[Math.floor(code / 588)] : name[0];
+  const plain = ({'ㄲ':'ㄱ','ㄸ':'ㄷ','ㅃ':'ㅂ','ㅆ':'ㅅ','ㅉ':'ㅈ'})[first] || first;
+  if (plain && 'ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ'.includes(plain)) return plain;
+  if (/^[a-z]/i.test(name)) return 'abc';
+  return /^[0-9]/.test(name) ? '123' : '기타';
+}
+
+function renderInitialGroups(entries) {
+  if (!entries.length) return;
+  const groups = new Map();
+  for (const [student, row] of entries) {
+    const key = studentInitial(student);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  for (const key of [...'ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ','abc','123','기타']) {
+    const rows = groups.get(key);
+    if (!rows) continue;
+    const section = document.createElement('section');
+    section.className = 'initial-group card-list';
+    const heading = document.createElement('h4');
+    heading.textContent = key + ' · ' + rows.length + '명';
+    section.append(heading, ...rows);
+    approvedList.append(section);
+  }
+}
+
 function renderApprovedList() {
+  clearTimeout(modeExitTimer);
+  modeExitTimer = null;
+  if (approvedList) approvedList.inert = false;
   if (approvedCount) setCounterText(approvedCount, `${approvedStudents.length}명`);
   if (!approvedList) return;
   approvedRows.clear();
@@ -4178,6 +4239,7 @@ function renderApprovedList() {
     return;
   }
 
+  const entries = [];
   filtered.forEach(s => {
     const uname = String(s.username);
     const displayName = String(s.name || uname);
@@ -4209,8 +4271,8 @@ function renderApprovedList() {
                   ${isBatchStickerOpen ? '' : `
                     <button type="button" class="memo-trigger" title="비고 메모" aria-label="${escapeHtml(displayName)} 비고 메모" aria-haspopup="dialog" aria-controls="memoDialog">
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-                        <path d="M5 3h14a2 2 0 0 1 2 2v10l-6 6H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/>
-                        <path d="M15 21v-6h6M7 8h10M7 12h6"/>
+                        <path d="M3 21l1.2-5.2L17 3a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L8.2 19.8 3 21Z"/>
+                        <path d="m14.5 5.5 4 4M4.2 15.8l4 4"/>
                       </svg>
                     </button>
                   `}
@@ -4293,9 +4355,10 @@ function renderApprovedList() {
     const memoText = row.querySelector('button.student-note-text');
     if (memoText) memoText.onclick = () => openMemoEditor(s);
     approvedRows.set(uname, row);
-    approvedList.appendChild(row);
+    entries.push([s,row]);
     paintStickerCount(row, s);
   });
+  renderInitialGroups(entries);
 
   requestAnimationFrame(updateAllMarquees);
 }
@@ -4335,7 +4398,6 @@ function syncStickerPopupCounts() {
 const stickerModal = document.getElementById('stickerModal');
 const stickerReason = document.getElementById('stickerReason');
 const stickerCustom = document.getElementById('stickerCustom');
-const stickerWheel = document.getElementById('stickerWheel');
 const stickerDelta = document.getElementById('stickerDelta');
 const stickerApply = document.getElementById('stickerApply');
 let stickerOpener = null;
@@ -4394,11 +4456,6 @@ function stepStickerAmount(direction) {
 }
 document.getElementById('stickerMinus').onclick = () => stepStickerAmount(-1);
 document.getElementById('stickerPlus').onclick = () => stepStickerAmount(1);
-stickerWheel.addEventListener('wheel', e => {
-  e.preventDefault();
-  if (e.deltaY) stepStickerAmount(e.deltaY < 0 ? 1 : -1);
-}, {passive:false});
-attachDragDeltaControl(stickerWheel, () => getStickerDraft(openStickerDrawerUsername).delta, updateStickerAmount);
 stickerApply.onclick = async () => {
   const username = openStickerDrawerUsername;
   if (!username) return;
@@ -4575,7 +4632,49 @@ function escapeJs(str) {
   }
 })();
 
-// 이력 조회는 카테고리를 열 때만 전체 기록을 요청한다.
+// 같은 입력 요소를 옮겨 화면 폭이 바뀌어도 선택 상태와 입력값을 유지한다.
+const studentDesktop = window.matchMedia('(min-width: 1024px)');
+function placeStudentControls() {
+  const panel = categoryPanels.students;
+  const sidebar = panel.querySelector('.student-sidebar');
+  const switches = panel.querySelector('.batch-sticker-trigger-wrap');
+  if (studentDesktop.matches) {
+    sidebar.append(switches, batchStickerPanel, rewardTools);
+  } else {
+    panel.querySelector('.student-toolbar').append(switches, batchStickerPanel);
+    approvedList.before(rewardTools);
+    sidebar.scrollTop = 0;
+  }
+  syncActivityDayTop();
+}
+studentDesktop.addEventListener('change', placeStudentControls);
+placeStudentControls();
+
+// 상단 메뉴와 학생 도구 모음의 실제 높이에 맞춰 고정 위치를 조정한다.
+function syncActivityDayTop() {
+  if (!stickyDetailBar || !stickyDetailBar.offsetHeight) return;
+  const top = parseFloat(getComputedStyle(stickyDetailBar).top) || 0;
+  const menuBottom = Math.ceil(top + stickyDetailBar.offsetHeight + 6);
+  if (categoryPanels.students) {
+    const panel = categoryPanels.students;
+    const toolbarHeight = panel.querySelector('.student-toolbar')?.offsetHeight || 0;
+    panel.style.setProperty('--list-toolbar-top', menuBottom + 'px');
+    panel.style.setProperty('--initial-top', (menuBottom + toolbarHeight + 4) + 'px');
+  }
+  const activity = categoryPanels.activity;
+  const filterHeight = activity.querySelector('.activity-toolbar')?.offsetHeight || 0;
+  activity.style.setProperty('--list-toolbar-top', menuBottom + 'px');
+  activity.style.setProperty('--activity-day-top', (menuBottom + filterHeight + 12) + 'px');
+}
+if (stickyDetailBar && typeof ResizeObserver !== 'undefined') {
+  const observer = new ResizeObserver(syncActivityDayTop);
+  observer.observe(stickyDetailBar, {box:'border-box'});
+  const toolbar = categoryPanels.students?.querySelector('.student-toolbar');
+  if (toolbar) observer.observe(toolbar, {box:'border-box'});
+  const filters = categoryPanels.activity.querySelector('.activity-toolbar');
+  if (filters) observer.observe(filters, {box:'border-box'});
+}
+window.addEventListener('resize', syncActivityDayTop);
 const activityEl = id => document.getElementById('activity' + id);
 const activityLabels = {give:'스티커 지급', take:'스티커 회수', earn:'상품 발생', use:'상품 사용', undo:'사용 취소'};
 let activityRows = [], activityVersion = 0, activityTimer, activityLimit = 50;
@@ -4598,10 +4697,11 @@ function activityRow([time, user, name, kind, amount, note]) {
 }
 
 function drawActivity() {
-  if (!activityReady) return;
   const query = activityEl('Search').value.trim().toLowerCase();
   const type = activityEl('Type').value;
   const date = activityEl('Date').value;
+  activityEl('Reset').classList.toggle('has-filters', Boolean(query || type || date));
+  if (!activityReady) return;
   const memos = new Map(approvedStudents.map(s => [
     String(s.username).trim().toLowerCase(), String(s.memo || '').trim()
   ]));
@@ -4617,13 +4717,15 @@ function drawActivity() {
     parent.append(el);
     return el;
   }
-  let day;
+  let day, group;
   for (const r of rows.slice(0, activityLimit)) {
     if (day !== r.day) {
       day = r.day;
-      add(fragment,'h4','activity-day',day ? day.replace(/-/g,'. ') : '날짜 미기록');
+      group = add(fragment,'section','activity-group');
+      const [year, month, date] = day.split('-');
+      add(group,'h4','activity-day',day ? year+'년 '+Number(month)+'월 '+Number(date)+'일' : '날짜 미기록');
     }
-    const item = add(fragment,'article','activity-item');
+    const item = add(group,'article','activity-item');
     add(item,'span','activity-clock',r.clock);
     add(item,'span','activity-kind '+r.kind,activityLabels[r.kind]);
     const who = add(item,'div','activity-who');
@@ -4651,6 +4753,7 @@ function clearActivity() {
   activityEl('More').classList.add('hidden');
   activityEl('Count').textContent = '';
   activityEl('Status').textContent = '';
+  activityEl('Loading').classList.add('hidden');
 }
 function scheduleActivity() {
   clearTimeout(activityTimer);
@@ -4663,7 +4766,8 @@ async function loadActivity() {
   const version = ++activityVersion;
   const token = adminToken;
   const status = activityEl('Status');
-  status.textContent = '이력을 불러오는 중…';
+  status.textContent = '';
+  activityEl('Loading').classList.toggle('hidden', false);
   try {
     const res = await callApi({action:'getActivity',token});
     if (version !== activityVersion || token !== adminToken) return;
@@ -4672,11 +4776,14 @@ async function loadActivity() {
     activityRows = res.events.map(activityRow).reverse().sort((a,b) =>
       b.day.localeCompare(a.day) || b.clock.localeCompare(a.clock));
     activityReady = true;
+    syncActivityDayTop();
     drawActivity();
   } catch {
     if (version === activityVersion && token === adminToken) {
       status.textContent = '이력을 불러오지 못했습니다. 상단 새로고침을 눌러 다시 시도해 주세요.';
     }
+  } finally {
+    if (version === activityVersion) activityEl('Loading').classList.add('hidden');
   }
 }
 for (const key of ['Search','Type','Date']) {
@@ -4684,3 +4791,34 @@ for (const key of ['Search','Type','Date']) {
 }
 activityEl('Reset').onclick = resetActivityFilters;
 activityEl('More').onclick = () => { activityLimit += 50; drawActivity(); };
+
+const changesDialog = document.getElementById('changesDialog');
+const changesOpen = document.getElementById('changesOpen');
+let changesTimer = null;
+changesOpen.onclick = () => {
+  if (!adminToken || activeCategory || changesDialog.open) return;
+  changesDialog.querySelectorAll('details').forEach((item,i) => { item.open = i === 0; });
+  changesDialog.showModal();
+  changesDialog.querySelector('.changes-list').scrollTop = 0;
+  pushModalHistoryState('changes');
+};
+function closeChanges(syncHistory = true) {
+  if (!changesDialog.open || changesTimer !== null) return;
+  changesDialog.classList.add('is-closing');
+  changesTimer = setTimeout(() => {
+    changesDialog.close();
+    if (syncHistory) syncModalHistoryBack('changes');
+  }, 240);
+}
+changesDialog.addEventListener('close', () => {
+  clearTimeout(changesTimer);
+  changesTimer = null;
+  changesDialog.classList.remove('is-closing');
+});
+document.getElementById('changesClose').onclick = () => closeChanges();
+changesDialog.addEventListener('cancel', e => { e.preventDefault(); closeChanges(); });
+changesDialog.addEventListener('click', e => {
+  if (e.target !== changesDialog) return;
+  const box = changesDialog.getBoundingClientRect();
+  if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) closeChanges();
+});
